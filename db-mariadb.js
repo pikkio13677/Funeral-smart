@@ -19,6 +19,7 @@ function createMariaDb({ driver = require('mariadb'), env = process.env } = {}) 
     acquireTimeout: Number(env.MARIADB_ACQUIRE_TIMEOUT_MS || 10000),
     connectTimeout: Number(env.MARIADB_CONNECT_TIMEOUT_MS || 10000),
     charset: 'utf8mb4',
+    multipleStatements: true, // trusted, version-controlled migration files only
     timezone: 'Z',
     ssl: env.MARIADB_TLS === 'true'
       ? { rejectUnauthorized: env.MARIADB_TLS_REJECT_UNAUTHORIZED !== 'false' }
