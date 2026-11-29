@@ -9,7 +9,8 @@ const migrationFiles = [
   '006_session_active_membership.draft.sql',
   '007_audit_invitations.draft.sql',
   '008_email_verification.draft.sql',
-  '009_tenant_composite_foreign_keys.draft.sql'
+  '009_tenant_composite_foreign_keys.draft.sql',
+  '010_combined_cremation_burial.sql'
 ];
 
 async function main() {
@@ -40,6 +41,15 @@ async function main() {
         throw new Error(file + ' failed: ' + error.message);
       }
     }
+
+    const combinedService = await client.query(
+      "SELECT code, label, active FROM public.service_types WHERE code = $1",
+      ['cremation-burial']
+    );
+    if (combinedService.rowCount !== 1 || combinedService.rows[0].label !== 'Cremazione + sepoltura' || combinedService.rows[0].active !== true) {
+      throw new Error('Combined cremation + burial service was not correctly installed.');
+    }
+    process.stdout.write('Combined cremation + burial service migration verified.\\n');
 
     const checks = [
       ['companies', 'companies'],
