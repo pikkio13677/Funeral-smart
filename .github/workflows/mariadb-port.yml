@@ -1,0 +1,51 @@
+name: MariaDB port checks
+
+on:
+  push:
+    branches:
+      - migration/mariadb-backend-preflight
+  pull_request:
+    branches:
+      - "feature/**"
+
+permissions:
+  contents: read
+
+jobs:
+  mariadb-core:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: funeral_smart_test
+          MARIADB_USER: funeral_test
+          MARIADB_PASSWORD: funeral_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      MARIADB_HOST: 127.0.0.1
+      MARIADB_PORT: 3306
+      MARIADB_DATABASE: funeral_smart_test
+      MARIADB_USER: funeral_test
+      MARIADB_PASSWORD: funeral_test
+      RUN_MARIADB_TESTS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install dependencies
+        run: npm install --no-package-lock --ignore-scripts
+      - name: Check MariaDB module syntax
+        run: node --check db-mariadb.js && node --check migrate-mariadb.js && node --check test/mariadb-schema.integration.test.js
+      - name: Apply MariaDB core schema to disposable database
+        run: node migrate-mariadb.js
+      - name: Verify MariaDB tables and combined cremation-burial service
+        run: node --test test/mariadb-schema.integration.test.js
