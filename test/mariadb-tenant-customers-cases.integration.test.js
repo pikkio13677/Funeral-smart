@@ -60,8 +60,11 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       await pool.query(statement);
     }
 
-    await pool.query('DELETE FROM funeral_cases');
-    await pool.query('DELETE FROM customers');
+    for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
+      await pool.query('DELETE FROM ' + table).catch(error => {
+        if (error.code !== 'ER_NO_SUCH_TABLE') throw error;
+      });
+    }
 
     const companyA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const companyB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -234,8 +237,9 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     assert.equal(statusResponse.body.data.status, 'planned');
 
   } finally {
-    await pool.query('DELETE FROM funeral_cases').catch(() => {});
-    await pool.query('DELETE FROM customers').catch(() => {});
+    for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
+      await pool.query('DELETE FROM ' + table).catch(() => {});
+    }
     await pool.end();
   }
 });
