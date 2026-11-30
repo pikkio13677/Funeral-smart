@@ -34,7 +34,7 @@ function fakePool(role = 'provider_admin') {
     calls,
     async query(sql, args) {
       calls.push({ kind: 'query', sql, args });
-      if (/FROM provider_user_access access JOIN providers/.test(sql)) {
+      if (/FROM provider_user_access access\\s+JOIN providers/.test(sql)) {
         return { rowCount: 1, rows: [{ providerId: PROVIDER, role, businessName: 'Impresa collaudo' }] };
       }
       if (/SELECT access.id, access.user_id/.test(sql)) {
@@ -74,7 +74,7 @@ test('invitation acceptance is dispatched before provider membership context', a
     assert.equal(response.status, 400);
     assert.equal(pool.calls.length, 1);
     assert.match(pool.calls[0].sql, /FROM provider_user_invitations WHERE token_hash/);
-    assert.equal(pool.calls.some(call => /FROM provider_user_access access JOIN providers/.test(call.sql)), false);
+    assert.equal(pool.calls.some(call => /FROM provider_user_access access\\s+JOIN providers/.test(call.sql)), false);
   });
 });
 
@@ -93,7 +93,7 @@ test('composed router resolves authenticated provider and exposes admin capabili
     assert.equal(members.status, 200);
     assert.equal(members.headers.get('cache-control'), 'no-store');
     assert.equal((await members.json()).data.length, 1);
-    assert.ok(pool.calls.some(call => /FROM provider_user_access access JOIN providers/.test(call.sql)));
+    assert.ok(pool.calls.some(call => /FROM provider_user_access access\\s+JOIN providers/.test(call.sql)));
     assert.ok(pool.calls.some(call => /SELECT access.id, access.user_id/.test(call.sql)));
   });
 });
