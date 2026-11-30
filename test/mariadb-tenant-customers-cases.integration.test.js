@@ -9,6 +9,7 @@ const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createTenantCustomersCasesRouter = require('../tenant-customers-cases-routes');
 const createTenantStaffVehiclesRouter = require('../tenant-staff-vehicles-routes');
 const createTenantInventoryTasksRouter = require('../tenant-inventory-tasks-routes');
+const createTenantDashboardRouter = require('../tenant-dashboard-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -322,6 +323,15 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     const taskList = mockResponse();
     await routeHandler(inventoryTaskRouter, '/tasks', 'get')({ tenant }, taskList, error => { throw error; });
     assert.ok(taskList.body.data.some(row => row.id === taskResponse.body.data.id));
+
+    const dashboardRouter = createTenantDashboardRouter(adapter);
+    const dashboardResponse = mockResponse();
+    await routeHandler(dashboardRouter, '/dashboard', 'get')({ tenant }, dashboardResponse, error => { throw error; });
+    assert.ok(Number(dashboardResponse.body.data.cases.total) >= 2);
+    assert.equal(Number(dashboardResponse.body.data.activeStaff), 0);
+    assert.equal(Number(dashboardResponse.body.data.vehicles.total), 1);
+    assert.equal(Number(dashboardResponse.body.data.lowStock), 1);
+    assert.equal(Number(dashboardResponse.body.data.openTasks), 1);
 
   } finally {
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
