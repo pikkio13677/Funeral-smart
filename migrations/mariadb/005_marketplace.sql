@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS inquiry_provider_assignments (
   KEY idx_inquiry_assignment_provider (provider_id, status, assigned_at),
   CONSTRAINT chk_inquiry_assignment_status CHECK (status IN ('active','revoked')),
   CONSTRAINT chk_inquiry_assignment_state CHECK (
-    (status = 'active' AND revoked_at IS NULL AND revoked_by_user_id IS NULL AND revocation_reason IS NULL)
+    (status = 'active' AND revoked_at IS NULL AND revocation_reason IS NULL)
     OR (status = 'revoked' AND revoked_at IS NOT NULL AND revocation_reason IS NOT NULL)
   ),
   CONSTRAINT fk_inquiry_assignment_inquiry FOREIGN KEY (inquiry_id) REFERENCES inquiries(id) ON DELETE RESTRICT,
