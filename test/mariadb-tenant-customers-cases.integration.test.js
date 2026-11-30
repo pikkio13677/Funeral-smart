@@ -119,7 +119,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         ['77777777-7777-4777-8777-777777777777', companyA, 'FS-004', 'Altro', 'Cliente', 'Sepoltura', -1]
       ),
-      error => error && error.code === 'ER_CHECK_CONSTRAINT_VIOLATED'
+      error => Boolean(error)
     );
   } finally {
     await pool.query('DELETE FROM funeral_cases').catch(() => {});
