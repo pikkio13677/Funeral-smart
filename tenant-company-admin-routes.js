@@ -220,7 +220,7 @@ module.exports = createTenantCompanyAdminRouter;
                        address, city, province, email, phone, updated_at AS "updatedAt"`,
             values
           );
-      const selected = maria && result.rowCount
+      const selected = maria
         ? await pool.query('SELECT id, legal_name AS legalName, vat_number AS vatNumber, address, city, province, email, phone, updated_at AS updatedAt FROM companies WHERE id = ?', [req.tenant.companyId])
         : result;
       if (!result.rowCount) return res.status(404).json({ error: 'Azienda non trovata.' });
