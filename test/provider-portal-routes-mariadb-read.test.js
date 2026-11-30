@@ -79,9 +79,15 @@ test('MariaDB provider response rejects duplicate responses and out-of-scope ass
   assert.equal(r.status,404);
  });
 });
-test('MariaDB analytics endpoint remains explicitly unavailable',async()=>{
+test('MariaDB analytics endpoint returns provider-admin summary and six-month trend',async()=>{
  const pool=fakePool();
  await server(pool,async url=>{
-  const r=await fetch(url+'/portal/dashboard/analytics'); assert.equal(r.status,501);
+  const r=await fetch(url+'/portal/dashboard/analytics');
+  assert.equal(r.status,200);
+  assert.equal(r.headers.get('cache-control'),'no-store');
+  const body=await r.json();
+  assert.equal(body.data.trend.length,6);
+  assert.equal(typeof body.data.summary.monthRequests,'number');
+  assert.equal(typeof body.data.summary.activeMembers,'number');
  });
 });
