@@ -70,3 +70,25 @@ test('revoking a collaborator changes status instead of deleting history',async(
   assert.ok(pool.calls.some(x=>/provider.membership.revoked/.test(x.sql)));
  });
 });
+
+
+test('cross-provider membership identifier is not accessible and lookup is scoped to the authenticated provider',async()=>{
+ const pool=fakePool({missing:true});
+ await withServer(pool,async url=>{
+  const r=await fetch(url+'/portal/members/'+ACCESS,{method:'DELETE'});
+  assert.equal(r.status,404);
+  const lookup=pool.calls.find(x=>/FROM provider_user_access WHERE id/.test(x.sql));
+  assert.deepEqual(lookup.args,[ACCESS,PROVIDER]);
+  assert.equal(pool.calls.some(x=>/UPDATE provider_user_access/.test(x.sql)),false);
+ });
+});
+test('role changes reject a membership belonging to another provider without mutation',async()=>{
+ const pool=fakePool({missing:true});
+ await withServer(pool,async url=>{
+  const r=await fetch(url+'/portal/members/'+ACCESS+'/role',{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify({role:'provider_admin'})});
+  assert.equal(r.status,404);
+  const lookup=pool.calls.find(x=>/FROM provider_user_access WHERE id/.test(x.sql));
+  assert.deepEqual(lookup.args,[ACCESS,PROVIDER]);
+  assert.equal(pool.calls.some(x=>/UPDATE provider_user_access/.test(x.sql)),false);
+ });
+});
