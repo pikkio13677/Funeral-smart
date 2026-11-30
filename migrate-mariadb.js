@@ -10,7 +10,8 @@ const { readMariaDbConfig } = require('./mariadb-runtime');
 const MIGRATIONS = [
   { id: '001_public_intake', file: '001_public_intake.sql' },
   { id: '002_tenant_customers_cases', file: '002_tenant_customers_cases.sql' },
-  { id: '003_tenant_management', file: '003_tenant_management.sql' }
+  { id: '003_tenant_management', file: '003_tenant_management.sql' },
+  { id: '004_identity_tenant_platform', file: '004_identity_tenant_platform.sql' }
 ];
 
 function splitSql(sql) {
