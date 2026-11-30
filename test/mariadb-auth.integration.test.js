@@ -93,6 +93,14 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
       "INSERT INTO provider_user_access (id,provider_id,user_id,role,status) VALUES (?,?,?,'provider_admin','active')",
       [crypto.randomUUID(), providerId, createdId]
     );
+    const membershipCheck = await adapter.query(
+      "SELECT access.role, u.totp_enabled_at AS mfaAt, provider.status AS providerStatus FROM provider_user_access access JOIN providers provider ON provider.id=access.provider_id JOIN app_users u ON u.id=access.user_id WHERE access.provider_id=? AND access.user_id=?",
+      [providerId, createdId]
+    );
+    assert.equal(membershipCheck.rowCount, 1);
+    assert.equal(membershipCheck.rows[0].role, 'provider_admin');
+    assert.equal(membershipCheck.rows[0].providerStatus, 'verified');
+    assert.equal(membershipCheck.rows[0].mfaAt, null);
     const providerSecurity = createProviderPortalSecurity(adapter);
     const mfaDenied = response();
     let mfaNextError = null;
