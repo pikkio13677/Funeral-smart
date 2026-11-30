@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
   ),
   CONSTRAINT fk_audit_log_tenant_membership FOREIGN KEY (membership_id, company_id, user_id)
     REFERENCES company_memberships(id, company_id, user_id) ON DELETE RESTRICT,
-  CONSTRAINT fk_audit_log_user FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE SET NULL
+  CONSTRAINT fk_audit_log_user FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS app_mfa_challenges (
@@ -135,7 +135,8 @@ CREATE TABLE IF NOT EXISTS platform_access (
   notes VARCHAR(500) NULL,
   PRIMARY KEY (user_id),
   KEY idx_platform_access_status_role (status, role),
-  UNIQUE KEY uq_platform_access_role_status_user (role, status, user_id),
+  active_owner_key VARCHAR(24) GENERATED ALWAYS AS (CASE WHEN role = 'owner' AND status = 'active' THEN role ELSE NULL END) PERSISTENT,
+  UNIQUE KEY uq_platform_access_single_active_owner (active_owner_key),
   CONSTRAINT chk_platform_access_role CHECK (role IN ('owner','support')),
   CONSTRAINT chk_platform_access_status CHECK (status IN ('active','suspended')),
   CONSTRAINT fk_platform_access_user FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE,
@@ -161,13 +162,14 @@ CREATE TABLE IF NOT EXISTS company_invitations (
   token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   invited_by_membership_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  pending_email VARCHAR(254) GENERATED ALWAYS AS (CASE WHEN status = 'pending' THEN email ELSE NULL END) PERSISTENT,
   expires_at DATETIME(3) NOT NULL,
   accepted_at DATETIME(3) NULL,
   revoked_at DATETIME(3) NULL,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
   UNIQUE KEY uq_company_invitations_token_hash (token_hash),
-  UNIQUE KEY uq_company_invitations_pending_email (company_id, email, status),
+  UNIQUE KEY uq_company_invitations_pending_email (company_id, pending_email),
   KEY idx_company_invitations_company_status (company_id, status, created_at),
   KEY idx_company_invitations_expiry (expires_at, status),
   CONSTRAINT chk_company_invitations_role CHECK (role IN ('admin','manager','operator','warehouse','accounting')),
@@ -191,8 +193,10 @@ CREATE TABLE IF NOT EXISTS email_verification_challenges (
   attempts SMALLINT UNSIGNED NOT NULL DEFAULT 0,
   expires_at DATETIME(3) NOT NULL,
   consumed_at DATETIME(3) NULL,
+  pending_user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS (CASE WHEN consumed_at IS NULL THEN user_id ELSE NULL END) PERSISTENT,
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (id),
+  UNIQUE KEY uq_email_verification_pending_user (pending_user_id),
   KEY idx_email_verification_user_created (user_id, created_at),
   KEY idx_email_verification_expiry (expires_at, consumed_at),
   CONSTRAINT chk_email_verification_attempts CHECK (attempts <= 5),
