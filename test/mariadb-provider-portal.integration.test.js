@@ -23,6 +23,8 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
   const userId=crypto.randomUUID(), providerId=crypto.randomUUID(), accessId=crypto.randomUUID();
   const invitationId=crypto.randomUUID(), assignmentId=crypto.randomUUID(), responseId=crypto.randomUUID();
   let inquiryId;
+  let concurrentInquiryId;
+  const concurrentAssignmentId=crypto.randomUUID();
   let server;
   try {
     await pool.query("INSERT INTO app_users(id,username,display_name,password_hash,role,email,email_verified_at) VALUES(?,?,?,'test-hash','operator',?,NOW(3))",
@@ -86,6 +88,32 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     });
     assert.equal(duplicateResponse.status, 409);
 
+    // Two simultaneous responses for the same assignment must serialize:
+    // exactly one succeeds and the other observes the committed response.
+    const concurrentInquiry = await pool.query(
+      "INSERT INTO inquiries(city,service_type,contact_email,privacy_consent,status) VALUES('Brescia','burial','parallel-family@example.invalid',TRUE,'assigned')"
+    );
+    concurrentInquiryId = Number(concurrentInquiry.insertId);
+    await pool.query(
+      "INSERT INTO inquiry_provider_assignments(id,inquiry_id,provider_id,assigned_by_user_id,status) VALUES(?,?,?,?,'active')",
+      [concurrentAssignmentId,concurrentInquiryId,providerId,userId]
+    );
+    const parallelPayload = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'accepted', reason: 'Risposta concorrente di collaudo' })
+    };
+    const parallelResults = await Promise.all([
+      fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', parallelPayload),
+      fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', parallelPayload)
+    ]);
+    assert.deepEqual(parallelResults.map(response => response.status).sort(), [200, 409]);
+    const parallelRows = await pool.query(
+      'SELECT id FROM provider_inquiry_responses WHERE assignment_id=?',
+      [concurrentAssignmentId]
+    );
+    assert.equal(parallelRows.length, 1);
+
     const invalidAcceptance = await fetch(baseUrl + '/portal/invitations/accept', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -100,6 +128,12 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     assert.equal(responses[0].status,'accepted');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
+    if(concurrentInquiryId) {
+      await pool.query('DELETE FROM provider_portal_audit_log WHERE assignment_id=?',[concurrentAssignmentId]);
+      await pool.query('DELETE FROM provider_inquiry_responses WHERE assignment_id=?',[concurrentAssignmentId]);
+      await pool.query('DELETE FROM inquiry_provider_assignments WHERE id=?',[concurrentAssignmentId]);
+      await pool.query('DELETE FROM inquiries WHERE id=?',[concurrentInquiryId]);
+    }
     if(inquiryId) {
       await pool.query('DELETE FROM provider_portal_audit_log WHERE provider_id=?',[providerId]);
       await pool.query('DELETE FROM provider_inquiry_responses WHERE assignment_id=?',[assignmentId]);
