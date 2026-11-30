@@ -1,7 +1,7 @@
 'use strict';
 
-// MariaDB-only read routes for isolated conversion/staging work.
-// Write and invitation handlers intentionally remain disabled until separately converted.
+// MariaDB provider portal read routes for isolated conversion/staging work.
+// Converted write, invitation, and membership handlers are composed by the standalone router.
 const express = require('express');
 const { z } = require('zod');
 const createProviderContext = require('./provider-portal-context');
@@ -28,9 +28,9 @@ function createMariaDbProviderPortalReadRouter(pool, options = {}) {
       role: req.provider.role,
       permissions: {
         viewInquiries: true, respondToInquiries: true,
-        manageInvitations: options.capabilities?.manageInvitations === true,
-        manageMembers: options.capabilities?.manageMembers === true,
-        manageMemberRoles: options.capabilities?.manageMembers === true,
+        manageInvitations: req.provider.role === 'provider_admin' && options.capabilities?.manageInvitations === true,
+        manageMembers: req.provider.role === 'provider_admin' && options.capabilities?.manageMembers === true,
+        manageMemberRoles: req.provider.role === 'provider_admin' && options.capabilities?.manageMembers === true,
         viewActivityLog: req.provider.role === 'provider_admin',
         viewBusinessAnalytics: req.provider.role === 'provider_admin'
       },
