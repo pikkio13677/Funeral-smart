@@ -35,5 +35,5 @@ jobs:
         with:
           node-version: 20
       - run: npm install
-      - name: Run MariaDB integration test against disposable service
-        run: node --test test/mariadb-public-intake.integration.test.js
+      - name: Run MariaDB integration tests against disposable service
+        run: node --test test/mariadb-public-intake.integration.test.js test/mariadb-tenant-customers-cases.integration.test.js
