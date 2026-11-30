@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS provider_user_access (
   provider_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
   role VARCHAR(24) NOT NULL,
+  invited_by_user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'active',
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
@@ -13,7 +14,33 @@ CREATE TABLE IF NOT EXISTS provider_user_access (
   CONSTRAINT chk_provider_user_access_role CHECK (role IN ('provider_admin','provider_operator')),
   CONSTRAINT chk_provider_user_access_status CHECK (status IN ('active','suspended','revoked')),
   CONSTRAINT fk_provider_user_access_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT,
-  CONSTRAINT fk_provider_user_access_user FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE
+  CONSTRAINT fk_provider_user_access_user FOREIGN KEY (user_id) REFERENCES app_users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_provider_user_access_inviter FOREIGN KEY (invited_by_user_id) REFERENCES app_users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS provider_user_invitations (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  provider_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  email VARCHAR(254) NOT NULL,
+  role VARCHAR(24) NOT NULL,
+  token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  invited_by_user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  expires_at DATETIME(3) NOT NULL,
+  accepted_at DATETIME(3) NULL,
+  accepted_by_user_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  revoked_at DATETIME(3) NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_provider_user_invitations_token (token_hash),
+  KEY idx_provider_user_invitations_provider_email (provider_id,email,status),
+  KEY idx_provider_user_invitations_expiry (expires_at,status),
+  CONSTRAINT chk_provider_user_invitations_role CHECK (role IN ('provider_admin','provider_operator')),
+  CONSTRAINT chk_provider_user_invitations_status CHECK (status IN ('pending','accepted','revoked','expired')),
+  CONSTRAINT chk_provider_user_invitations_email CHECK (email = LOWER(TRIM(email))),
+  CONSTRAINT fk_provider_user_invitation_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT,
+  CONSTRAINT fk_provider_user_invitation_inviter FOREIGN KEY (invited_by_user_id) REFERENCES app_users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_provider_user_invitation_acceptor FOREIGN KEY (accepted_by_user_id) REFERENCES app_users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS provider_inquiry_responses (
