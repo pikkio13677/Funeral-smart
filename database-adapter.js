@@ -1,0 +1,73 @@
+'use strict';
+
+/**
+ * Small database boundary for incremental route migration.
+ *
+ * IMPORTANT: this module intentionally supports PostgreSQL only today.
+ * It does not translate PostgreSQL SQL into MariaDB SQL. MariaDB support
+ * must be implemented with explicit dialect-specific queries and tested
+ * against a disposable MariaDB instance before it can be enabled.
+ */
+
+function createPostgresAdapter(pool) {
+  if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') {
+    throw new TypeError('A PostgreSQL pool exposing query() and connect() is required.');
+  }
+
+  return Object.freeze({
+    dialect: 'postgres',
+
+    async query(sql, params = []) {
+      if (typeof sql !== 'string' || !sql.trim()) throw new TypeError('SQL query must be a non-empty string.');
+      if (!Array.isArray(params)) throw new TypeError('SQL parameters must be an array.');
+      const result = await pool.query(sql, params);
+      return Object.freeze({
+        rows: result.rows || [],
+        rowCount: Number.isInteger(result.rowCount) ? result.rowCount : (result.rows || []).length
+      });
+    },
+
+    async transaction(work) {
+      if (typeof work !== 'function') throw new TypeError('Transaction callback is required.');
+      const client = await pool.connect();
+      let settled = false;
+      try {
+        await client.query('BEGIN');
+        const tx = Object.freeze({
+          async query(sql, params = []) {
+            if (typeof sql !== 'string' || !sql.trim()) throw new TypeError('SQL query must be a non-empty string.');
+            if (!Array.isArray(params)) throw new TypeError('SQL parameters must be an array.');
+            const result = await client.query(sql, params);
+            return Object.freeze({
+              rows: result.rows || [],
+              rowCount: Number.isInteger(result.rowCount) ? result.rowCount : (result.rows || []).length
+            });
+          }
+        });
+        const value = await work(tx);
+        await client.query('COMMIT');
+        settled = true;
+        return value;
+      } catch (error) {
+        if (!settled) await client.query('ROLLBACK').catch(() => {});
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+
+    async close() {
+      if (typeof pool.end === 'function') await pool.end();
+    }
+  });
+}
+
+function createDatabaseAdapter({ driver = 'postgres', postgresPool } = {}) {
+  if (driver === 'postgres') return createPostgresAdapter(postgresPool);
+  if (driver === 'mariadb') {
+    throw new Error('MariaDB driver is not implemented yet; refusing to start with an unsupported database dialect.');
+  }
+  throw new Error('Unsupported DATABASE_DRIVER. Supported today: postgres.');
+}
+
+module.exports = { createDatabaseAdapter, createPostgresAdapter };
