@@ -143,9 +143,66 @@ function createMariaDbProviderPortalReadRouter(pool, options = {}) {
     } catch (error) { next(error); }
   });
 
-  // Analytics and mutation routes are intentionally not exposed in this read-only conversion phase.
+  router.post('/inquiries/:assignmentId/response', async (req, res, next) => {
+    const id = z.string().uuid().safeParse(req.params.assignmentId);
+    const body = z.object({
+      status: z.enum(['accepted', 'rejected']),
+      reason: z.string().trim().min(10).max(500)
+    }).strict().safeParse(req.body);
+    if (!id.success || !body.success) {
+      return res.status(400).json({ error: 'Risposta o motivazione non valide.' });
+    }
+    if (typeof pool.transaction !== 'function') {
+      return res.status(503).json({ error: 'Transazioni MariaDB non disponibili.' });
+    }
+    try {
+      const outcome = await pool.transaction(async tx => {
+        // Lock the assignment first, then its inquiry. The provider scope is
+        // derived from the authenticated membership middleware, never input.
+        const assignment = await tx.query(
+          'SELECT id, inquiry_id AS inquiryId, status FROM inquiry_provider_assignments WHERE id = ? AND provider_id = ? FOR UPDATE',
+          [id.data, req.provider.providerId]
+        );
+        if (!assignment.rowCount || assignment.rows[0].status !== 'active') {
+          return { status: 404, body: { error: 'Incarico non trovato o non più disponibile.' } };
+        }
+        const inquiry = await tx.query(
+          'SELECT id, status FROM inquiries WHERE id = ? FOR UPDATE',
+          [assignment.rows[0].inquiryId]
+        );
+        if (!inquiry.rowCount || ['closed', 'deleted'].includes(inquiry.rows[0].status)) {
+          return { status: 409, body: { error: 'La richiesta non è più disponibile.' } };
+        }
+        const existing = await tx.query(
+          'SELECT id FROM provider_inquiry_responses WHERE assignment_id = ? LIMIT 1',
+          [id.data]
+        );
+        if (existing.rowCount) {
+          return { status: 409, body: { error: 'Hai già risposto a questo incarico.' } };
+        }
+        const responseId = require('node:crypto').randomUUID();
+        await tx.query(
+          'INSERT INTO provider_inquiry_responses (id, assignment_id, provider_id, status, reason, responded_by_user_id) VALUES (?, ?, ?, ?, ?, ?)',
+          [responseId, id.data, req.provider.providerId, body.data.status, body.data.reason, req.user.id]
+        );
+        await tx.query(
+          'INSERT INTO provider_portal_audit_log (provider_id, user_id, assignment_id, action, reason) VALUES (?, ?, ?, ?, ?)',
+          [req.provider.providerId, req.user.id, id.data, body.data.status === 'accepted' ? 'inquiry.accepted' : 'inquiry.rejected', body.data.reason]
+        );
+        return { status: 200, body: { data: { id: responseId, assignmentId: id.data, status: body.data.status } } };
+      });
+      return res.status(outcome.status).json(outcome.body);
+    } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY') {
+        return res.status(409).json({ error: 'Hai già risposto a questo incarico.' });
+      }
+      return next(error);
+    }
+  });
+
+  // Analytics remain explicitly unavailable until their PostgreSQL-specific
+  // date-series and aggregation logic is ported and independently tested.
   router.all('/dashboard/analytics', (req, res) => res.status(501).json({ error: 'Statistiche non ancora convertite per MariaDB.' }));
-  router.all('/inquiries/:assignmentId/response', (req, res) => res.status(501).json({ error: 'Risposte agli incarichi non ancora convertite per MariaDB.' }));
   return router;
 }
 
