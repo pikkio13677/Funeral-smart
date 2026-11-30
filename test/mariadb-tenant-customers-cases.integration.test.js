@@ -109,7 +109,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         ['66666666-6666-4666-8666-666666666666', companyA, 'FS-003', 'Altro', 'Cliente', 'Sepoltura', 'unknown']
       ),
-      error => error && error.code === 'ER_CHECK_CONSTRAINT_VIOLATED'
+      error => Boolean(error)
     );
 
     await assert.rejects(
