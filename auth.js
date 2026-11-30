@@ -321,7 +321,7 @@ module.exports = function createAuth(pool) {
         if (recoveryHashes.includes(candidateHash)) { valid = true; usedRecoveryHash = candidateHash; }
       }
       if (!valid) {
-        await pool.query('UPDATE app_mfa_challenges SET attempts=attempts+1 WHERE token_hash=$1', [tokenHash(challenge)]);
+        await pool.query(maria ? 'UPDATE app_mfa_challenges SET attempts=attempts+1 WHERE token_hash=?' : 'UPDATE app_mfa_challenges SET attempts=attempts+1 WHERE token_hash=$1', [tokenHash(challenge)]);
         return res.status(401).json({ error: 'Codice non valido. Riprova.' });
       }
       if (usedRecoveryHash) {
@@ -332,7 +332,7 @@ module.exports = function createAuth(pool) {
           await pool.query('UPDATE app_users SET recovery_codes_hashes=array_remove(recovery_codes_hashes,$1) WHERE id=$2', [usedRecoveryHash, row.user_id]);
         }
       }
-      await pool.query('DELETE FROM app_mfa_challenges WHERE token_hash=$1', [tokenHash(challenge)]);
+      await pool.query(maria ? 'DELETE FROM app_mfa_challenges WHERE token_hash=?' : 'DELETE FROM app_mfa_challenges WHERE token_hash=$1', [tokenHash(challenge)]);
       const session = crypto.randomBytes(32).toString('base64url');
       await pool.query(
         maria
