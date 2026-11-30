@@ -2,7 +2,7 @@ name: MariaDB isolated integration
 
 on:
   push:
-    branches: ["work/mariadb-conversion-audit"]
+    branches: ["work/mariadb-conversion-audit", "work/andrea50-provider-security"]
   pull_request:
     branches: ["staging/neon-external-database"]
 
@@ -42,6 +42,8 @@ jobs:
         run: node migrate-mariadb.js
       - name: Isolate provider portal concurrency integration test
         run: timeout 45s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal.integration.test.js
+      - name: Isolate provider portal security guards
+        run: node --test --test-reporter=spec test/provider-portal-security.test.js test/api-route-mounts.test.js
       - name: Run MariaDB runtime and integration tests against disposable service
         run: node --test --test-concurrency=1 test/mariadb-runtime.test.js test/mariadb-identity.test.js test/mariadb-auth.integration.test.js test/mariadb-tenant-company-admin.test.js test/mariadb-tenant-invitations.test.js test/mariadb-marketplace.integration.test.js test/mariadb-provider-portal.integration.test.js test/mariadb-platform-company.integration.test.js test/mariadb-platform-marketplace.integration.test.js test/mariadb-public-intake.integration.test.js test/mariadb-tenant-customers-cases.integration.test.js
 
