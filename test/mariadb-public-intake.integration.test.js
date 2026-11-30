@@ -124,7 +124,40 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
     assert.deepEqual(notificationCalls.map(call => call.type), ['inquiry', 'provider']);
     const stored = await db.query('SELECT city, service_type AS serviceType FROM inquiries');
     assert.equal(stored.rows.length, 1);
+
     assert.equal(stored.rows[0].serviceType, 'Cremazione + Sepoltura');
+
+    const committed = await db.transaction(async tx => {
+      const insert = await tx.query(
+        `INSERT INTO inquiries
+          (city, service_type, contact_email, privacy_consent, status)
+         VALUES (?, ?, ?, ?, ?)`,
+        ['Bologna-transaction-commit', 'Sepoltura', 'commit@example.invalid', true, 'received']
+      );
+      assert.ok(insert.insertId > 0);
+      const selected = await tx.query(
+        'SELECT city FROM inquiries WHERE id = ?',
+        [insert.insertId]
+      );
+      assert.equal(selected.rows[0].city, 'Bologna-transaction-commit');
+      return selected.rows[0].city;
+    });
+    assert.equal(committed, 'Bologna-transaction-commit');
+
+    await assert.rejects(() => db.transaction(async tx => {
+      await tx.query(
+        `INSERT INTO inquiries
+          (city, service_type, contact_email, privacy_consent, status)
+         VALUES (?, ?, ?, ?, ?)`,
+        ['Bologna-transaction-rollback', 'Sepoltura', 'rollback@example.invalid', true, 'received']
+      );
+      throw new Error('forced rollback test');
+    }), /forced rollback test/);
+    const rolledBack = await db.query(
+      'SELECT id FROM inquiries WHERE city = ?',
+      ['Bologna-transaction-rollback']
+    );
+    assert.equal(rolledBack.rowCount, 0, 'failed transaction must not persist its insert');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     await db.query('DELETE FROM inquiries').catch(() => {});
