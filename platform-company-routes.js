@@ -63,7 +63,39 @@ module.exports = function createPlatformCompanyRouter(pool, options = {}) {
     if (cursor === undefined) return res.status(400).json({ error: 'Cursore audit non valido.' });
     const values = [];
     const where = [];
-    if (parsed.data.action) { values.push(parsed.data.action); where.push(maria ? 'action = ?' : 'action = 
+    if (parsed.data.action) {
+      values.push(parsed.data.action);
+      where.push(maria ? 'action = ?' : 'action = $' + values.length);
+    }
+    if (parsed.data.resource) {
+      values.push(parsed.data.resource);
+      where.push(maria ? 'resource = ?' : 'resource = $' + values.length);
+    }
+    if (parsed.data.resourceId) {
+      values.push(parsed.data.resourceId);
+      where.push(maria ? 'resource_id = ?' : 'resource_id = $' + values.length);
+    }
+    if (cursor) {
+      if (maria) {
+        where.push('(created_at < ? OR (created_at = ? AND id < ?))');
+        values.push(cursor.createdAt, cursor.createdAt, cursor.id);
+      } else {
+        values.push(cursor.createdAt);
+        const timestampParam = '$' + values.length;
+        values.push(cursor.id);
+        const idParam = '$' + values.length;
+        where.push('(created_at < ' + timestampParam + '::timestamptz OR (created_at = ' + timestampParam + '::timestamptz AND id < ' + idParam + '::bigint))');
+      }
+    }
+    values.push(parsed.data.limit + 1);
+    const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+    try {
+      const result = await pool.query(
+        maria
+          ? 'SELECT id, actor_user_id AS actorUserId, actor_username AS actorUsername, action, resource, resource_id AS resourceId, reason, created_at AS createdAt FROM platform_audit_log ' + whereSql + ' ORDER BY created_at DESC,id DESC LIMIT ?'
+          : 'SELECT id, actor_user_id AS "actorUserId", actor_username AS "actorUsername", action, resource, resource_id AS "resourceId", reason, created_at AS "createdAt" FROM platform_audit_log ' + whereSql + ' ORDER BY created_at DESC,id DESC LIMIT $' + values.length,
+        values
+      );
       const hasMore = result.rows.length > parsed.data.limit;
       const rows = hasMore ? result.rows.slice(0, parsed.data.limit) : result.rows;
       res.json({ data: rows, page: { limit: parsed.data.limit, hasMore, nextCursor: hasMore && rows.length ? encodeAuditCursor(rows[rows.length - 1]) : null } });
