@@ -43,7 +43,7 @@ function createMariaDbAdapter(pool) {
             if (typeof sql !== 'string' || !sql.trim()) throw new TypeError('SQL query must be a non-empty string.');
             if (!Array.isArray(params)) throw new TypeError('SQL parameters must be an array.');
             const result = await connection.query(sql, params);
-            if (Array.isArray(result)) return Object.freeze({ rows: result, rowCount: result.length, insertId: null });
+            if (Array.isArray(result)) return Object.freeze({ rows: result.map(normalizeRow), rowCount: result.length, insertId: null });
             return Object.freeze({
               rows: [],
               rowCount: Number(result.affectedRows || 0),
