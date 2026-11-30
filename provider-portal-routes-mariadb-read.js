@@ -1,0 +1,152 @@
+'use strict';
+
+// MariaDB-only read routes for isolated conversion/staging work.
+// Write and invitation handlers intentionally remain disabled until separately converted.
+const express = require('express');
+const { z } = require('zod');
+const createProviderContext = require('./provider-portal-context');
+
+const querySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  offset: z.coerce.number().int().min(0).max(10000).default(0)
+}).strict();
+
+function createMariaDbProviderPortalReadRouter(pool, options = {}) {
+  if (!pool || pool.dialect !== 'mariadb' || typeof pool.query !== 'function') {
+    throw new TypeError('MariaDB provider read router requires the MariaDB adapter.');
+  }
+  if (typeof options.authenticate !== 'function') throw new TypeError('Authentication middleware required.');
+
+  const router = express.Router();
+  router.use(options.authenticate, createProviderContext(pool));
+
+  router.get('/me', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({ data: {
+      providerId: req.provider.providerId,
+      businessName: req.provider.businessName,
+      role: req.provider.role,
+      permissions: {
+        viewInquiries: true, respondToInquiries: false,
+        manageInvitations: false, manageMembers: false,
+        manageMemberRoles: false, viewActivityLog: req.provider.role === 'provider_admin',
+        viewBusinessAnalytics: false
+      },
+      status: 'verified', conversionStatus: 'read-only'
+    } });
+  });
+
+  router.get('/dashboard', async (req, res, next) => {
+    try {
+      const summary = await pool.query(
+        `SELECT
+          SUM(CASE WHEN response.id IS NULL THEN 1 ELSE 0 END) AS newCount,
+          SUM(CASE WHEN response.status = 'accepted' THEN 1 ELSE 0 END) AS acceptedCount,
+          SUM(CASE WHEN response.status = 'rejected' THEN 1 ELSE 0 END) AS rejectedCount,
+          COUNT(*) AS activeCount
+         FROM inquiry_provider_assignments assignment
+         JOIN inquiries inquiry ON inquiry.id = assignment.inquiry_id
+         LEFT JOIN provider_inquiry_responses response
+           ON response.assignment_id = assignment.id AND response.provider_id = assignment.provider_id
+         WHERE assignment.provider_id = ? AND assignment.status = 'active'
+           AND inquiry.status NOT IN ('closed', 'deleted')`,
+        [req.provider.providerId]
+      );
+      const recent = await pool.query(
+        `SELECT assignment.id AS assignmentId, inquiry.city,
+          inquiry.service_type AS serviceType, inquiry.destination_country AS destinationCountry,
+          inquiry.created_at AS receivedAt, assignment.assigned_at AS assignedAt,
+          response.status AS responseStatus
+         FROM inquiry_provider_assignments assignment
+         JOIN inquiries inquiry ON inquiry.id = assignment.inquiry_id
+         LEFT JOIN provider_inquiry_responses response
+           ON response.assignment_id = assignment.id AND response.provider_id = assignment.provider_id
+         WHERE assignment.provider_id = ? AND assignment.status = 'active'
+           AND inquiry.status NOT IN ('closed', 'deleted')
+         ORDER BY assignment.assigned_at DESC, assignment.id DESC LIMIT 5`,
+        [req.provider.providerId]
+      );
+      res.set('Cache-Control', 'no-store').json({
+        data: { provider: { businessName: req.provider.businessName, role: req.provider.role },
+          counts: summary.rows[0] || { newCount: 0, acceptedCount: 0, rejectedCount: 0, activeCount: 0 },
+          recent: recent.rows }
+      });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/inquiries', async (req, res, next) => {
+    const parsed = querySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Parametri di paginazione non validi.' });
+    try {
+      const result = await pool.query(
+        `SELECT assignment.id AS assignmentId, inquiry.city,
+          inquiry.service_type AS serviceType, inquiry.destination_country AS destinationCountry,
+          inquiry.created_at AS receivedAt, assignment.assigned_at AS assignedAt,
+          response.status AS responseStatus
+         FROM inquiry_provider_assignments assignment
+         JOIN inquiries inquiry ON inquiry.id = assignment.inquiry_id
+         LEFT JOIN provider_inquiry_responses response
+           ON response.assignment_id = assignment.id AND response.provider_id = assignment.provider_id
+         WHERE assignment.provider_id = ? AND assignment.status = 'active'
+           AND inquiry.status NOT IN ('closed', 'deleted')
+         ORDER BY assignment.assigned_at DESC, assignment.id DESC LIMIT ? OFFSET ?`,
+        [req.provider.providerId, parsed.data.limit, parsed.data.offset]
+      );
+      res.set('Cache-Control', 'no-store').json({ data: result.rows,
+        pagination: { limit: parsed.data.limit, offset: parsed.data.offset, returned: result.rows.length } });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/inquiries/:assignmentId', async (req, res, next) => {
+    const id = z.string().uuid().safeParse(req.params.assignmentId);
+    if (!id.success) return res.status(400).json({ error: 'Identificativo incarico non valido.' });
+    try {
+      const result = await pool.query(
+        `SELECT assignment.id AS assignmentId, inquiry.city,
+          inquiry.service_type AS serviceType, inquiry.destination_country AS destinationCountry,
+          inquiry.created_at AS receivedAt, assignment.assigned_at AS assignedAt,
+          response.status AS responseStatus,
+          CASE WHEN response.status = 'accepted' THEN inquiry.contact_email ELSE NULL END AS contactEmail,
+          CASE WHEN response.status = 'accepted' THEN inquiry.contact_phone ELSE NULL END AS contactPhone
+         FROM inquiry_provider_assignments assignment
+         JOIN inquiries inquiry ON inquiry.id = assignment.inquiry_id
+         LEFT JOIN provider_inquiry_responses response
+           ON response.assignment_id = assignment.id AND response.provider_id = assignment.provider_id
+         WHERE assignment.id = ? AND assignment.provider_id = ? AND assignment.status = 'active'
+           AND inquiry.status NOT IN ('closed', 'deleted') LIMIT 1`,
+        [id.data, req.provider.providerId]
+      );
+      if (!result.rowCount) return res.status(404).json({ error: 'Incarico non trovato o non più disponibile.' });
+      res.set('Cache-Control', 'no-store').json({ data: result.rows[0] });
+    } catch (error) { next(error); }
+  });
+
+  router.get('/activity', async (req, res, next) => {
+    if (req.provider.role !== 'provider_admin') return res.status(403).json({ error: 'Solo l’amministratore dell’impresa può consultare il registro attività.' });
+    const parsed = querySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Parametri di paginazione non validi.' });
+    try {
+      const result = await pool.query(
+        `SELECT audit.id, audit.action, audit.created_at AS createdAt,
+          actor.display_name AS actorDisplayName, actor.username AS actorUsername,
+          inquiry.city, inquiry.service_type AS serviceType
+         FROM provider_portal_audit_log audit
+         LEFT JOIN app_users actor ON actor.id = audit.user_id
+         LEFT JOIN inquiry_provider_assignments assignment
+           ON assignment.id = audit.assignment_id AND assignment.provider_id = audit.provider_id
+         LEFT JOIN inquiries inquiry ON inquiry.id = assignment.inquiry_id
+         WHERE audit.provider_id = ? ORDER BY audit.created_at DESC, audit.id DESC LIMIT ? OFFSET ?`,
+        [req.provider.providerId, parsed.data.limit, parsed.data.offset]
+      );
+      res.set('Cache-Control', 'no-store').json({ data: result.rows,
+        pagination: { limit: parsed.data.limit, offset: parsed.data.offset, returned: result.rows.length } });
+    } catch (error) { next(error); }
+  });
+
+  // Analytics and mutation routes are intentionally not exposed in this read-only conversion phase.
+  router.all('/dashboard/analytics', (req, res) => res.status(501).json({ error: 'Statistiche non ancora convertite per MariaDB.' }));
+  router.all('/inquiries/:assignmentId/response', (req, res) => res.status(501).json({ error: 'Risposte agli incarichi non ancora convertite per MariaDB.' }));
+  return router;
+}
+
+module.exports = createMariaDbProviderPortalReadRouter;
