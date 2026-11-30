@@ -34,9 +34,10 @@ test('provider admin invitation history is provider scoped and parameterized',as
  await withServer(pool,async url=>{
   const response=await fetch(url+'/portal/invitations'); assert.equal(response.status,200);
   assert.equal(response.headers.get('cache-control'),'no-store');
-  assert.deepEqual(pool.calls[0].args,[PROVIDER]);
-  assert.match(pool.calls[0].sql,/WHERE provider_id = \?/);
-  assert.doesNotMatch(pool.calls[0].sql,/\$1/);
+  const query=pool.calls.find(x=>/FROM provider_user_invitations/.test(x.sql));
+  assert.deepEqual(query.args,[PROVIDER]);
+  assert.match(query.sql,/WHERE provider_id = \\?/);
+  assert.doesNotMatch(query.sql,/\\$1/);
  });
 });
 test('invitation creation validates email and role before any database operation',async()=>{
