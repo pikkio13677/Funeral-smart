@@ -46,3 +46,28 @@ Questi limiti impediscono di dichiarare l'app pronta per il passaggio a Hestia, 
 - Non cambiare Render, Hestia, DNS o database persistenti durante il collaudo.
 - Non effettuare merge, deploy o Manual Sync senza autorizzazione esplicita.
 - Conservare PostgreSQL e i dati attuali intatti fino alla verifica del cutover e del rollback.
+
+## Aggiornamento collegamento runtime — 30 novembre 2026
+
+È stato aggiunto un livello di connessione MariaDB isolato:
+- `mariadb-runtime.js`: crea pool e adapter MariaDB con configurazione da variabili d'ambiente, utente non-root, host loopback e nome database terminante in `_test` o `_staging`.
+- `migrate-mariadb.js`: applica le migrazioni MariaDB 001-003 con lock nominativo e registro `schema_migrations`, solo su database locali di test/staging.
+- `test/mariadb-runtime.test.js`: verifica rifiuto configurazioni remote/production/root e prova la connessione effettiva in CI.
+- Workflow aggiornato per eseguire il runner di migrazione e i test runtime sul servizio MariaDB usa-e-getta.
+
+Questo livello non è ancora collegato al listener Express e non sostituisce `migrate.js` o `npm start`. La CI per il commit più recente è in corso; il job Node ha già superato `npm run check` e `npm test`, mentre il job MariaDB sta ancora inizializzando il servizio.
+
+### Bloccanti individuati prima di commutare l'intera applicazione
+
+La conversione delle route operative non basta a selezionare MariaDB come database unico. Sono ancora PostgreSQL-specifici:
+- `auth.js` e le tabelle utenti/sessioni/MFA/audit;
+- `tenant-context.js`, selezione azienda, inviti, membership, amministrazione azienda e audit tenant;
+- `admin-routes.js`, ancora usato nella modalità legacy;
+- `platform-access.js`, `platform-company-routes.js`, `platform-marketplace-routes.js` e i relativi controlli schema;
+- il portale imprese e le sue route/migrazioni;
+- `tenant-cutover-readiness.js`, che interroga cataloghi PostgreSQL e controlla tabelle/constraint PostgreSQL;
+- `migrate.js`, `scripts/check-draft-migrations.js` e gli script di backfill/preflight.
+
+Inoltre la dashboard admin e la console piattaforma leggono le richieste pubbliche da PostgreSQL: spostare soltanto le scritture pubbliche su MariaDB renderebbe i dati non visibili ai relativi pannelli. Non attivare quindi il driver MariaDB per tutto il server né spostare le route pubbliche fino a quando letture, scritture e autenticazione non sono state convertite in modo coerente.
+
+Il passaggio corretto è convertire prima il piano identità/tenant/piattaforma e i pannelli che leggono i dati, quindi collegare i pool al server con un preflight misto o MariaDB completo e test end-to-end. Nessuna connessione a Hestia è stata effettuata.
