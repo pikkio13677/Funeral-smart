@@ -73,12 +73,12 @@ test('MariaDB marketplace schema supports verified providers, price lists and si
       [secondAssignmentId, createdInquiryId, providerId]
     );
 
-    const [rows] = await pool.query(
+    const rows = await pool.query(
       'SELECT COUNT(*) AS total FROM inquiry_provider_assignments WHERE inquiry_id=?',
       [createdInquiryId]
     );
     assert.equal(Number(rows[0].total), 2);
-    const [priceRows] = await pool.query('SELECT included_items FROM price_lists WHERE id=?', [priceListId]);
+    const priceRows = await pool.query('SELECT included_items FROM price_lists WHERE id=?', [priceListId]);
     assert.deepEqual(JSON.parse(priceRows[0].included_items), ['Voce inclusa']);
   } finally {
     if (createdInquiryId) {
