@@ -113,3 +113,13 @@ Questi componenti mantengono il ramo PostgreSQL e selezionano query MariaDB espl
 Il test `test/mariadb-marketplace.integration.test.js` verifica il provisioning isolato, i listini, la relazione ai servizi e la regola di una sola assegnazione attiva; la revoca conserva lo storico e consente una nuova assegnazione. Il test è incluso nel workflow MariaDB.
 
 **Non ancora convertito:** `platform-marketplace-routes.js` usa ancora query e transazioni PostgreSQL e assume UUID per alcuni identificativi delle richieste/candidature. Prima di abilitarlo su MariaDB occorre adattare in modo esplicito i tipi ID e le query, aggiungendo test HTTP su database temporaneo. Il portale imprese dipende inoltre da tabelle e route dedicate ancora da migrare.
+
+## Estensione marketplace e portale imprese — 30 novembre 2026
+
+- Corretto il test d'integrazione marketplace: il driver MariaDB restituisce direttamente l'array delle righe, non la tupla PostgreSQL `[rows, fields]`.
+- La migrazione `005_marketplace.sql` crea catalogo servizi, imprese, servizi per impresa, listini e assegnazioni delle richieste. Le richieste e candidature conservano gli ID numerici BIGINT della migrazione 001; le imprese/listini/assegnazioni usano UUID applicativi.
+- Aggiunta la route factory `mariadb-platform-marketplace-routes.js` e il dispatch esplicito da `platform-marketplace-routes.js` quando il pool è un adapter MariaDB. Copre elenco richieste, storico/assegnazione, transizioni stato, candidature, approvazione/rifiuto, verifica imprese, listini e pubblicazione. Le operazioni multi-tabella usano `adapter.transaction`.
+- La migrazione `006_provider_portal.sql` aggiunge accessi utente impresa, inviti, risposte alle richieste e audit del portale. Sono stati aggiunti test d'integrazione per lo schema e per la console marketplace HTTP.
+- Il portale imprese applicativo (`provider-portal-routes.js` e `provider-portal-invitation-routes.js`) è ancora PostgreSQL-specifico e non è ancora montato sulla runtime MariaDB. Lo schema è una base, non un portale già collaudato.
+- `server.js` continua intenzionalmente a creare un `pg.Pool`; `npm start` esegue ancora `migrate.js` PostgreSQL. Non cambiare questo avvio finché auth/sessioni/MFA, tenant context, provider portal, preflight e pannelli legacy non sono stati verificati con un'unica source of truth.
+- Il runner MariaDB attuale consente solo loopback e database `_test`/`_staging`; non è ancora configurato per una connessione remota a Hestia. Nessuna credenziale o connessione persistente è stata usata.
