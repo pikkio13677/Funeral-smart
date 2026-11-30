@@ -32,8 +32,10 @@ function encodeCursor(row) {
 
 function createTenantAuditRouter(pool) {
   if (!pool || typeof pool.query !== 'function') {
-    throw new TypeError('A PostgreSQL-compatible pool is required.');
+    throw new TypeError('A PostgreSQL or MariaDB database adapter is required.');
   }
+  const maria = pool.dialect === 'mariadb';
+  if (!maria && pool.dialect && pool.dialect !== 'postgres') throw new TypeError('Unsupported database dialect for tenant audit.');
 
   const router = express.Router();
   router.use((req, res, next) => {
@@ -56,18 +58,27 @@ function createTenantAuditRouter(pool) {
     let cursorClause = '';
     if (cursor) {
       values.push(cursor.createdAt, cursor.id);
-      cursorClause = ' AND (a.created_at, a.id) < ($2::timestamptz, $3::bigint)';
+      cursorClause = maria
+        ? ' AND (a.created_at, a.id) < (?, ?)'
+        : ' AND (a.created_at, a.id) < ($2::timestamptz, $3::bigint)';
     }
     values.push(parsed.data.limit + 1);
 
     try {
       const result = await pool.query(
-        `SELECT a.id, a.username, a.action, a.resource,
-                a.resource_id AS "resourceId", a.created_at AS "createdAt"
-         FROM audit_log a
-         WHERE a.company_id = $1${cursorClause}
-         ORDER BY a.created_at DESC, a.id DESC
-         LIMIT $${values.length}`,
+        maria
+          ? `SELECT a.id, a.username, a.action, a.resource,
+                    a.resource_id AS resourceId, a.created_at AS createdAt
+             FROM audit_log a
+             WHERE a.company_id = ?${cursorClause}
+             ORDER BY a.created_at DESC, a.id DESC
+             LIMIT ?`
+          : `SELECT a.id, a.username, a.action, a.resource,
+                    a.resource_id AS "resourceId", a.created_at AS "createdAt"
+             FROM audit_log a
+             WHERE a.company_id = $1${cursorClause}
+             ORDER BY a.created_at DESC, a.id DESC
+             LIMIT ${values.length}`,
         values
       );
       const hasMore = result.rows.length > parsed.data.limit;
