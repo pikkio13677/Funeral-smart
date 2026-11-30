@@ -16,7 +16,7 @@ const enabled = Boolean(connectionUrl);
 function assertDisposableTestDatabase(value) {
   const url = new URL(value);
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(url.hostname);
-  const database = decodeURIComponent(url.pathname.slice(/^\\//, ''));
+  const database = decodeURIComponent(url.pathname.substring(1));
   if (!loopback || !database.endsWith('_test')) {
     throw new Error('Safety stop: MariaDB integration tests require loopback host and a database name ending in _test.');
   }
@@ -30,7 +30,7 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
     port: Number(parsedUrl.port || 3306),
     user: decodeURIComponent(parsedUrl.username),
     password: decodeURIComponent(parsedUrl.password),
-    database: decodeURIComponent(parsedUrl.pathname.slice(/^\\//, '')),
+    database: decodeURIComponent(parsedUrl.pathname.substring(1)),
     connectionLimit: 3,
     acquireTimeout: 10000
   });
