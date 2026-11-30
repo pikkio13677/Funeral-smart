@@ -40,17 +40,19 @@ test('MariaDB inquiries list is provider scoped and parameterized',async()=>{
  const pool=fakePool();
  await server(pool,async url=>{
   const r=await fetch(url+'/portal/inquiries?limit=7&offset=2'); assert.equal(r.status,200);
-  assert.deepEqual(pool.calls[0].args,[PROVIDER,7,2]);
-  assert.match(pool.calls[0].sql,/assignment\.provider_id = \?/);
-  assert.doesNotMatch(pool.calls[0].sql,/\$1/);
+  const query=pool.calls.find(x=>/FROM inquiry_provider_assignments/.test(x.sql));
+  assert.deepEqual(query.args,[PROVIDER,7,2]);
+  assert.match(query.sql,/assignment\.provider_id = \?/);
+  assert.doesNotMatch(query.sql,/\$1/);
  });
 });
 test('MariaDB inquiry details query scopes assignment to provider and gates contact details',async()=>{
  const pool=fakePool();
  await server(pool,async url=>{
   const r=await fetch(url+'/portal/inquiries/'+ASSIGNMENT); assert.equal(r.status,200);
-  assert.deepEqual(pool.calls[0].args,[ASSIGNMENT,PROVIDER]);
-  assert.match(pool.calls[0].sql,/CASE WHEN response.status = 'accepted'/);
+  const query=pool.calls.find(x=>/FROM inquiry_provider_assignments/.test(x.sql));
+  assert.deepEqual(query.args,[ASSIGNMENT,PROVIDER]);
+  assert.match(query.sql,/CASE WHEN response.status = 'accepted'/);
  });
 });
 test('MariaDB provider response is inserted transactionally and audited',async()=>{
