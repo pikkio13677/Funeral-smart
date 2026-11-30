@@ -94,6 +94,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       body: JSON.stringify({ status: 'rejected', reason: 'Risposta duplicata di collaudo' })
     });
     assert.equal(duplicateResponse.status, 409);
+    await duplicateResponse.arrayBuffer();
 
     // Two simultaneous responses for the same assignment must serialize:
     // exactly one succeeds and the other observes the committed response.
@@ -115,6 +116,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', { ...parallelPayload, signal: AbortSignal.timeout(15000) })
     ]);
     assert.deepEqual(parallelResults.map(response => response.status).sort(), [200, 409]);
+    await Promise.all(parallelResults.map(response => response.arrayBuffer()));
     const parallelRows = await pool.query(
       'SELECT id FROM provider_inquiry_responses WHERE assignment_id=?',
       [concurrentAssignmentId]
@@ -127,6 +129,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       body: JSON.stringify({ token: 'invalid-token-value-that-is-long-enough-1234567890' })
     });
     assert.equal(invalidAcceptance.status, 400);
+    await invalidAcceptance.arrayBuffer();
 
     // Two simultaneous HTTP acceptances of the same valid token must serialize
     // on the invitation row lock: one membership is created, the other is rejected.
@@ -140,6 +143,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       fetch(baseUrl + '/portal/invitations/accept', { ...acceptOptions, signal: AbortSignal.timeout(15000) })
     ]);
     assert.deepEqual(simultaneousAcceptances.map(response => response.status).sort(), [201, 400]);
+    await Promise.all(simultaneousAcceptances.map(response => response.arrayBuffer()));
     const acceptedInvite = await pool.query(
       'SELECT status, accepted_by_user_id AS acceptedByUserId FROM provider_user_invitations WHERE id=?',
       [acceptanceInvitationId]
@@ -161,7 +165,10 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     assert.equal(invitations[0].status,'pending');
     assert.equal(responses[0].status,'accepted');
   } finally {
-    if (server) await new Promise(resolve => server.close(resolve));
+    if (server) {
+      server.closeAllConnections?.();
+      await new Promise(resolve => server.close(resolve));
+    }
     if(concurrentInquiryId) {
       await pool.query('DELETE FROM provider_portal_audit_log WHERE assignment_id=?',[concurrentAssignmentId]);
       await pool.query('DELETE FROM provider_inquiry_responses WHERE assignment_id=?',[concurrentAssignmentId]);
