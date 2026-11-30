@@ -9,9 +9,11 @@ function createMariaDbProviderPortalRouter({ pool, authenticate, sendInvitationE
   if (!pool || pool.dialect !== 'mariadb') throw new TypeError('MariaDB provider portal requires the MariaDB adapter.');
   if (typeof authenticate !== 'function') throw new TypeError('Authentication middleware is required.');
   const router = express.Router();
+  // Invitation acceptance must precede provider-context middleware because invitees
+  // do not have a provider membership until the invitation is accepted.
+  router.use(createInvitationRouter({ pool, authenticate, sendInvitationEmail, publicAppUrl }));
   router.use(createReadRouter(pool, { authenticate, capabilities: { manageInvitations: true, manageMembers: true } }));
   router.use(createMembershipRouter({ pool, authenticate }));
-  router.use(createInvitationRouter({ pool, authenticate, sendInvitationEmail, publicAppUrl }));
   return router;
 }
 
