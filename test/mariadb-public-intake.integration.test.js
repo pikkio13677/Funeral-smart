@@ -146,7 +146,7 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
       assert.equal(selected.rows[0].city, 'Bologna-transaction-commit');
       return selected.rows[0].city;
     });
-    assert.equal(committed, 'Bologna-transaction-commit');
+    assert.equal(committed, 'Bologna-transaction-commit-' + testSuffix);
 
     await assert.rejects(() => db.transaction(async tx => {
       await tx.query(
