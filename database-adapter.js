@@ -1,5 +1,7 @@
 'use strict';
 
+const { createMariaDbAdapter } = require('./database-adapter-mariadb');
+
 /**
  * Small database boundary for incremental route migration.
  *
@@ -62,12 +64,10 @@ function createPostgresAdapter(pool) {
   });
 }
 
-function createDatabaseAdapter({ driver = 'postgres', postgresPool } = {}) {
+function createDatabaseAdapter({ driver = 'postgres', postgresPool, mariaDbPool } = {}) {
   if (driver === 'postgres') return createPostgresAdapter(postgresPool);
-  if (driver === 'mariadb') {
-    throw new Error('MariaDB driver is not implemented yet; refusing to start with an unsupported database dialect.');
-  }
-  throw new Error('Unsupported DATABASE_DRIVER. Supported today: postgres.');
+  if (driver === 'mariadb') return createMariaDbAdapter(mariaDbPool);
+  throw new Error('Unsupported DATABASE_DRIVER. Supported: postgres, mariadb.');
 }
 
 module.exports = { createDatabaseAdapter, createPostgresAdapter };
