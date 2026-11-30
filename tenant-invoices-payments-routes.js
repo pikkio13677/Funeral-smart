@@ -9,8 +9,8 @@ const invoiceSchema = z.object({
   invoiceNumber: z.string().trim().min(1).max(60),
   caseId: z.string().uuid().optional().nullable(),
   customerId: z.string().uuid().optional().nullable(),
-  issueDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
-  dueDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional().nullable(),
+  issueDate: z.string().regex(/^\d{4}-\\d{2}-\\d{2}$/).optional(),
+  dueDate: z.string().regex(/^\d{4}-\\d{2}-\\d{2}$/).optional().nullable(),
   amount: z.number().finite().nonnegative().max(99999999.99)
     .refine(v => Number.isInteger(v * 100), 'Importo massimo due decimali.'),
   notes: z.string().trim().max(1000).optional().nullable()
@@ -19,7 +19,7 @@ const invoiceSchema = z.object({
 const paymentSchema = z.object({
   amount: z.number().finite().positive().max(99999999.99)
     .refine(v => Number.isInteger(v * 100), 'Importo massimo due decimali.'),
-  paymentDate: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/).optional(),
+  paymentDate: z.string().regex(/^\d{4}-\\d{2}-\\d{2}$/).optional(),
   method: z.string().trim().min(1).max(40),
   reference: z.string().trim().max(120).optional().nullable()
 }).strict();
