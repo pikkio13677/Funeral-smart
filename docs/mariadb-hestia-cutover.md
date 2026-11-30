@@ -101,3 +101,15 @@ Questi componenti mantengono il ramo PostgreSQL e selezionano query MariaDB espl
 2. Console piattaforma: accesso, gestione aziende, audit, assegnazioni richieste e marketplace.
 3. Portale imprese: accesso, inviti, risposte e audit.
 4. Preflight/cutover readiness, migration runner e bootstrap server; solo dopo test completi sarà possibile valutare il collegamento al listener Express.
+
+## Schema marketplace MariaDB — 30 novembre 2026
+
+È stata aggiunta la migrazione isolata `005_marketplace.sql` e registrata nel runner `migrate-mariadb.js`. Include:
+- catalogo `service_types` con quattro categorie iniziali;
+- imprese `providers` e relazione `provider_services`;
+- `price_lists` con validazione JSON, importi e date;
+- `inquiry_provider_assignments`, collegata alle richieste pubbliche numeriche di `001_public_intake.sql`, con indice generato che impedisce più assegnazioni attive per la stessa richiesta.
+
+Il test `test/mariadb-marketplace.integration.test.js` verifica il provisioning isolato, i listini, la relazione ai servizi e la regola di una sola assegnazione attiva; la revoca conserva lo storico e consente una nuova assegnazione. Il test è incluso nel workflow MariaDB.
+
+**Non ancora convertito:** `platform-marketplace-routes.js` usa ancora query e transazioni PostgreSQL e assume UUID per alcuni identificativi delle richieste/candidature. Prima di abilitarlo su MariaDB occorre adattare in modo esplicito i tipi ID e le query, aggiungendo test HTTP su database temporaneo. Il portale imprese dipende inoltre da tabelle e route dedicate ancora da migrare.
