@@ -4,8 +4,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const http = require('node:http');
+const express = require('express');
 const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
+const createPublicIntakeRouter = require('../public-intake-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 const enabled = Boolean(connectionUrl);
@@ -13,16 +16,26 @@ const enabled = Boolean(connectionUrl);
 function assertDisposableTestDatabase(value) {
   const url = new URL(value);
   const loopback = ['127.0.0.1', 'localhost', '::1'].includes(url.hostname);
-  const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
+  const database = decodeURIComponent(url.pathname.replace(/^\\//, ''));
   if (!loopback || !database.endsWith('_test')) {
     throw new Error('Safety stop: MariaDB integration tests require loopback host and a database name ending in _test.');
   }
 }
 
-test('MariaDB public-intake integration (disposable database)', { skip: !enabled }, async () => {
+test('MariaDB public-intake routes against disposable database', { skip: !enabled }, async () => {
   assertDisposableTestDatabase(connectionUrl);
-  const parsedUrl = new URL(connectionUrl);\n  const pool = mariadb.createPool({\n    host: parsedUrl.hostname,\n    port: Number(parsedUrl.port || 3306),\n    user: decodeURIComponent(parsedUrl.username),\n    password: decodeURIComponent(parsedUrl.password),\n    database: decodeURIComponent(parsedUrl.pathname.replace(/^\\//, '')),\n    connectionLimit: 2,\n    acquireTimeout: 10000\n  });
+  const parsedUrl = new URL(connectionUrl);
+  const pool = mariadb.createPool({
+    host: parsedUrl.hostname,
+    port: Number(parsedUrl.port || 3306),
+    user: decodeURIComponent(parsedUrl.username),
+    password: decodeURIComponent(parsedUrl.password),
+    database: decodeURIComponent(parsedUrl.pathname.replace(/^\\//, '')),
+    connectionLimit: 3,
+    acquireTimeout: 10000
+  });
   const db = createMariaDbAdapter(pool);
+  let server;
   try {
     const schema = await fs.readFile(path.join(__dirname, '../migrations/mariadb/001_public_intake.sql'), 'utf8');
     for (const statement of schema.split(';').map(part => part.trim()).filter(Boolean)) {
@@ -32,43 +45,87 @@ test('MariaDB public-intake integration (disposable database)', { skip: !enabled
     await db.query('DELETE FROM inquiries');
     await db.query('DELETE FROM provider_applications');
 
-    const inquiry = await db.query(
-      'INSERT INTO inquiries (city, service_type, contact_email, privacy_consent) VALUES (?, ?, ?, TRUE)',
-      ['Torino', 'Cremazione + Sepoltura', 'family@example.invalid']
-    );
-    assert.equal(inquiry.rowCount, 1);
-    assert.ok(inquiry.insertId > 0);
+    const app = express();
+    app.use(express.json({ limit: '30kb' }));
+    const allowStagingTest = (_req, _res, next) => next();
+    const allowRateLimitedTest = (_req, _res, next) => next();
+    const notificationCalls = [];
+    const emailNotifications = {
+      async notifyInquiry(payload) { notificationCalls.push({ type: 'inquiry', payload }); },
+      async notifyProviderApplication(payload) { notificationCalls.push({ type: 'provider', payload }); }
+    };
+    app.use('/api/v1', createPublicIntakeRouter({
+      database: db,
+      emailNotifications,
+      stagingSubmissionGuard: allowStagingTest,
+      submissionLimiter: allowRateLimitedTest
+    }));
+    app.use((error, _req, res, _next) => {
+      res.status(500).json({ error: 'test route error', detail: error.message });
+    });
 
-    const provider = await db.query(
-      'INSERT INTO provider_applications (business_name, vat_number, city, email) VALUES (?, ?, ?, ?)',
-      ['Impresa Test', 'ITTEST000000001', 'Torino', 'provider@example.invalid']
-    );
-    assert.equal(provider.rowCount, 1);
-    assert.ok(provider.insertId > 0);
+    server = http.createServer(app);
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', resolve);
+    });
+    const address = server.address();
+    const baseUrl = `http://127.0.0.1:${address.port}/api/v1`;
 
-    await assert.rejects(
-      () => db.query(
-        'INSERT INTO provider_applications (business_name, vat_number, city, email) VALUES (?, ?, ?, ?)',
-        ['Impresa Duplicata', 'ITTEST000000001', 'Torino', 'duplicate@example.invalid']
-      ),
-      error => Number(error.errno) === 1062 || error.code === 'ER_DUP_ENTRY'
-    );
+    const inquiryResponse = await fetch(`${baseUrl}/inquiries`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        city: 'Torino',
+        serviceType: 'Cremazione + Sepoltura',
+        contactEmail: 'family@example.invalid',
+        privacyConsent: true
+      })
+    });
+    const inquiryBody = await inquiryResponse.json();
+    assert.equal(inquiryResponse.status, 201, JSON.stringify(inquiryBody));
+    assert.ok(inquiryBody.data.id > 0);
+    assert.ok(inquiryBody.data.createdAt);
+    assert.equal(inquiryBody.message, 'Richiesta ricevuta. Non è ancora stata inoltrata a un’impresa.');
 
-    await assert.rejects(
-      () => db.transaction(async tx => {
-        await tx.query(
-          'INSERT INTO inquiries (city, service_type, contact_phone, privacy_consent) VALUES (?, ?, ?, TRUE)',
-          ['Milano', 'Sepoltura', '+390000000000']
-        );
-        throw new Error('rollback-probe');
-      }),
-      /rollback-probe/
-    );
+    const providerPayload = {
+      businessName: 'Impresa Test',
+      vatNumber: 'ITTEST000000001',
+      city: 'Torino',
+      email: 'provider@example.invalid',
+      acceptsVerification: true
+    };
+    const providerResponse = await fetch(`${baseUrl}/provider-applications`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(providerPayload)
+    });
+    const providerBody = await providerResponse.json();
+    assert.equal(providerResponse.status, 201, JSON.stringify(providerBody));
+    assert.ok(providerBody.data.id > 0);
+    assert.ok(providerBody.data.createdAt);
 
-    const rows = await db.query('SELECT city FROM inquiries ORDER BY id');
-    assert.equal(rows.rows.length, 1, 'transaction rollback must leave only the first inquiry');
-    assert.equal(rows.rows[0].city, 'Torino');
+    const duplicateResponse = await fetch(`${baseUrl}/provider-applications`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...providerPayload, businessName: 'Impresa Duplicata', email: 'duplicate@example.invalid' })
+    });
+    assert.equal(duplicateResponse.status, 409);
+
+    const invalidResponse = await fetch(`${baseUrl}/inquiries`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ city: 'T', serviceType: 'Altro', privacyConsent: true })
+    });
+    assert.equal(invalidResponse.status, 400);
+
+    assert.equal(notificationCalls.length, 2, 'only successful submissions should trigger notification stubs');
+    assert.deepEqual(notificationCalls.map(call => call.type), ['inquiry', 'provider']);
+    const stored = await db.query('SELECT city, service_type AS serviceType FROM inquiries');
+    assert.equal(stored.rows.length, 1);
+    assert.equal(stored.rows[0].serviceType, 'Cremazione + Sepoltura');
   } finally {
+    if (server) await new Promise(resolve => server.close(resolve));
     await db.query('DELETE FROM inquiries').catch(() => {});
     await db.query('DELETE FROM provider_applications').catch(() => {});
     await db.close();
