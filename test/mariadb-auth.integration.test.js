@@ -108,12 +108,6 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     assert.equal(mfaNextError, null);
     assert.equal(mfaDenied.statusCode, 403);
     assert.equal(mfaDenied.body.code, 'PROVIDER_ADMIN_MFA_REQUIRED');
-    await adapter.query('UPDATE app_users SET totp_enabled_at = NOW(3) WHERE id = ?', [createdId]);
-    let mfaAllowed = false;
-    await providerSecurity.requireProviderAdminMfa(authReq, response(), error => { mfaNextError = error || null; mfaAllowed = !error; });
-    assert.equal(mfaNextError, null);
-    assert.equal(mfaAllowed, true);
-
     const meResponse = response();
     routeHandler(auth.router, '/me', 'get')(authReq, meResponse);
     assert.equal(meResponse.body.data.id, createdId);
@@ -123,6 +117,12 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     await platform.requirePlatformRole('owner')({ user: { id: createdId } }, deniedAccess, error => { nextError = error || null; });
     assert.equal(nextError, null);
     assert.equal(deniedAccess.statusCode, 403);
+
+    await adapter.query('UPDATE app_users SET totp_enabled_at = NOW(3) WHERE id = ?', [createdId]);
+    let mfaAllowed = false;
+    await providerSecurity.requireProviderAdminMfa(authReq, response(), error => { mfaNextError = error || null; mfaAllowed = !error; });
+    assert.equal(mfaNextError, null);
+    assert.equal(mfaAllowed, true);
 
     await adapter.query('UPDATE app_users SET totp_enabled_at = NOW(3) WHERE id = ?', [createdId]);
     await adapter.query('INSERT INTO companies (id, legal_name, city, status) VALUES (?, ?, ?, ?)', [platformCompanyId, 'Company Platform Test', 'Roma', 'active']);
