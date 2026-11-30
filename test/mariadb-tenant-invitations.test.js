@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createTenantInvitationRouter = require('../tenant-invitation-routes');
+const createTenantInvitationRegistrationRouter = require('../tenant-invitation-registration-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -36,6 +37,7 @@ test('MariaDB tenant invitations create, accept and revoke with email stub only'
   });
   const adapter = createMariaDbAdapter(pool);
   const ids = { company: crypto.randomUUID(), admin: crypto.randomUUID(), invited: crypto.randomUUID(), membership: crypto.randomUUID() };
+  const registeredUsername = 'invite-register-' + crypto.randomUUID().slice(0, 8);
   const tenant = { companyId: ids.company, membershipId: ids.membership, role: 'admin' };
   const reqBase = { tenant, user: { id: ids.admin, username: 'invite-admin' }, ip: '127.0.0.1' };
   const sent = [];
@@ -81,6 +83,23 @@ test('MariaDB tenant invitations create, accept and revoke with email stub only'
     await routeHandler(router, '/company/invitations', 'get')({ ...reqBase }, list, error => { throw error; });
     assert.equal(list.body.data[0].status, 'accepted');
 
+    const registrationInvite = response();
+    await routeHandler(router, '/company/invitations', 'post')({
+      ...reqBase, body: { email: 'nuovo.account@example.test', role: 'operator' }
+    }, registrationInvite, error => { throw error; });
+    assert.equal(registrationInvite.statusCode, 201);
+    const registrationToken = new URL(sent[1].invitationUrl).searchParams.get('token');
+    const registrationRouter = createTenantInvitationRegistrationRouter({
+      pool: adapter,
+      passwordHasher: async () => 'test-only-password-hash'
+    });
+    const registration = response();
+    await routeHandler(registrationRouter, '/invitation/register', 'post')({
+      body: { token: registrationToken, username: registeredUsername, displayName: 'Nuovo Account', password: 'a-test-password-that-is-long-enough' }
+    }, registration, error => { throw error; });
+    assert.equal(registration.statusCode, 201);
+    assert.equal(registration.body.data.username, registeredUsername);
+
     const second = response();
     await routeHandler(router, '/company/invitations', 'post')({
       ...reqBase, body: { email: 'altro.membro@example.test', role: 'operator' }
@@ -93,14 +112,15 @@ test('MariaDB tenant invitations create, accept and revoke with email stub only'
     assert.equal(revoke.statusCode, 200);
 
     const statuses = await adapter.query('SELECT status FROM company_invitations WHERE company_id = ? ORDER BY created_at', [ids.company]);
-    assert.deepEqual(statuses.rows.map(row => row.status), ['accepted', 'revoked']);
-    assert.equal(sent.length, 2);
+    assert.deepEqual(statuses.rows.map(row => row.status), ['accepted', 'accepted', 'revoked']);
+    assert.equal(sent.length, 3);
   } finally {
     await adapter.query('DELETE FROM audit_log WHERE company_id = ?', [ids.company]);
     await adapter.query('DELETE FROM company_invitations WHERE company_id = ?', [ids.company]);
     await adapter.query('DELETE FROM company_memberships WHERE company_id = ?', [ids.company]);
     await adapter.query('DELETE FROM companies WHERE id = ?', [ids.company]);
     await adapter.query('DELETE FROM app_users WHERE id IN (?, ?)', [ids.admin, ids.invited]);
+    await adapter.query('DELETE FROM app_users WHERE username = ?', [registeredUsername]);
     await adapter.close();
   }
 });
