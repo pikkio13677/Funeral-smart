@@ -20,7 +20,10 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     host:url.hostname, port:Number(url.port||3306), user:decodeURIComponent(url.username),
     password:decodeURIComponent(url.password), database, connectionLimit:2
   });
-  const userId=crypto.randomUUID(), providerId=crypto.randomUUID(), accessId=crypto.randomUUID();
+  const userId=crypto.randomUUID(), inviteeId=crypto.randomUUID(), providerId=crypto.randomUUID(), accessId=crypto.randomUUID();
+  const inviteeEmail='invitee-'+inviteeId.slice(0,8)+'@example.invalid';
+  const acceptanceToken='parallel-acceptance-'+crypto.randomBytes(24).toString('hex');
+  const acceptanceInvitationId=crypto.randomUUID();
   const invitationId=crypto.randomUUID(), assignmentId=crypto.randomUUID(), responseId=crypto.randomUUID();
   let inquiryId;
   let concurrentInquiryId;
@@ -29,10 +32,14 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
   try {
     await pool.query("INSERT INTO app_users(id,username,display_name,password_hash,role,email,email_verified_at) VALUES(?,?,?,'test-hash','operator',?,NOW(3))",
       [userId,'provider-portal-'+userId.slice(0,8),'Provider Portal Test','provider-'+userId.slice(0,8)+'@example.invalid']);
+    await pool.query("INSERT INTO app_users(id,username,display_name,password_hash,role,email,email_verified_at) VALUES(?,?,?,'test-hash','user',?,NOW(3))",
+      [inviteeId,'provider-invitee-'+inviteeId.slice(0,8),'Provider Invitee Test',inviteeEmail]);
     await pool.query("INSERT INTO providers(id,business_name,vat_number,city,status,verification_date) VALUES(?,?,?,'Brescia','verified',NOW(3))",
       [providerId,'Impresa Portale Test','PV'+providerId.slice(0,8)]);
     await pool.query("INSERT INTO provider_user_access(id,provider_id,user_id,role,invited_by_user_id,status) VALUES(?,?,?,'provider_admin',?,'active')",
       [accessId,providerId,userId,userId]);
+    await pool.query("INSERT INTO provider_user_invitations(id,provider_id,email,role,token_hash,invited_by_user_id,expires_at) VALUES(?,?,?,'provider_operator',?,?,DATE_ADD(NOW(3),INTERVAL 1 DAY))",
+      [acceptanceInvitationId,providerId,inviteeEmail,crypto.createHash('sha256').update(acceptanceToken).digest('hex'),userId]);
     await pool.query("INSERT INTO provider_user_invitations(id,provider_id,email,role,token_hash,invited_by_user_id,expires_at) VALUES(?,?,?,'provider_operator',?,?,DATE_ADD(NOW(3),INTERVAL 1 DAY))",
       [invitationId,providerId,'collega-'+userId.slice(0,8)+'@example.invalid',crypto.createHash('sha256').update(invitationId).digest('hex'),userId]);
     const ins=await pool.query("INSERT INTO inquiries(city,service_type,contact_email,privacy_consent,status) VALUES('Brescia','burial','family@example.invalid',TRUE,'assigned')");
@@ -48,7 +55,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     app.use(express.json());
     app.use('/portal', createProviderPortalRouter({
       pool: adapter,
-      authenticate(req, _res, next) { req.user = { id: userId, role: 'operator' }; next(); },
+      authenticate(req, _res, next) { req.user = { id: req.headers['x-test-invitee'] === 'yes' ? inviteeId : userId, role: 'operator' }; next(); },
       sendInvitationEmail: async () => {},
       publicAppUrl: 'https://funeralsmart.app'
     }));
@@ -121,6 +128,33 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     });
     assert.equal(invalidAcceptance.status, 400);
 
+    // Two simultaneous HTTP acceptances of the same valid token must serialize
+    // on the invitation row lock: one membership is created, the other is rejected.
+    const acceptOptions = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-test-invitee': 'yes' },
+      body: JSON.stringify({ token: acceptanceToken })
+    };
+    const simultaneousAcceptances = await Promise.all([
+      fetch(baseUrl + '/portal/invitations/accept', acceptOptions),
+      fetch(baseUrl + '/portal/invitations/accept', acceptOptions)
+    ]);
+    assert.deepEqual(simultaneousAcceptances.map(response => response.status).sort(), [201, 400]);
+    const acceptedInvite = await pool.query(
+      'SELECT status, accepted_by_user_id AS acceptedByUserId FROM provider_user_invitations WHERE id=?',
+      [acceptanceInvitationId]
+    );
+    assert.equal(acceptedInvite.length, 1);
+    assert.equal(acceptedInvite[0].status, 'accepted');
+    assert.equal(acceptedInvite[0].acceptedByUserId, inviteeId);
+    const acceptedMembership = await pool.query(
+      'SELECT id, role, status FROM provider_user_access WHERE provider_id=? AND user_id=?',
+      [providerId, inviteeId]
+    );
+    assert.equal(acceptedMembership.length, 1);
+    assert.equal(acceptedMembership[0].role, 'provider_operator');
+    assert.equal(acceptedMembership[0].status, 'active');
+
     const invitations=await pool.query('SELECT id,status FROM provider_user_invitations WHERE id=?',[invitationId]);
     const responses=await pool.query('SELECT status FROM provider_inquiry_responses WHERE id=?',[responseId]);
     assert.equal(invitations.length,1);
@@ -140,10 +174,10 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       await pool.query('DELETE FROM inquiry_provider_assignments WHERE inquiry_id=?',[inquiryId]);
       await pool.query('DELETE FROM inquiries WHERE id=?',[inquiryId]);
     }
-    await pool.query('DELETE FROM provider_user_invitations WHERE id=?',[invitationId]);
+    await pool.query('DELETE FROM provider_user_invitations WHERE id IN (?,?)',[invitationId,acceptanceInvitationId]);
     await pool.query('DELETE FROM provider_user_access WHERE id=?',[accessId]);
     await pool.query('DELETE FROM providers WHERE id=?',[providerId]);
-    await pool.query('DELETE FROM app_users WHERE id=?',[userId]);
+    await pool.query('DELETE FROM app_users WHERE id IN (?,?)',[userId,inviteeId]);
     await pool.end();
   }
 });
