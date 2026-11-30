@@ -19,7 +19,7 @@ function readMariaDbConfig(env = process.env) {
     urlConfig = {
       host: parsed.hostname,
       port: parsed.port || '3306',
-      database: decodeURIComponent(parsed.pathname.replace(/^\\//, '')),
+      database: decodeURIComponent(parsed.pathname.startsWith('/') ? parsed.pathname.slice(1) : parsed.pathname),
       user: decodeURIComponent(parsed.username),
       password: decodeURIComponent(parsed.password)
     };
