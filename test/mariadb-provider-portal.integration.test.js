@@ -189,7 +189,9 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       await pool.query('DELETE FROM inquiries WHERE id=?',[inquiryId]);
     }
     await pool.query('DELETE FROM provider_user_invitations WHERE id IN (?,?)',[invitationId,acceptanceInvitationId]);
-    await pool.query('DELETE FROM provider_user_access WHERE id=?',[accessId]);
+    // Remove every membership created by this fixture, including the invitee
+    // membership created by the successful invitation-acceptance flow.
+    await pool.query('DELETE FROM provider_user_access WHERE provider_id=? AND user_id IN (?,?)',[providerId,userId,inviteeId]);
     await pool.query('DELETE FROM providers WHERE id=?',[providerId]);
     await pool.query('DELETE FROM app_users WHERE id IN (?,?)',[userId,inviteeId]);
     await pool.end();
