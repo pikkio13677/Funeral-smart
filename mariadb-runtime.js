@@ -6,10 +6,28 @@ const { createMariaDbAdapter } = require('./database-adapter-mariadb');
 const SAFE_DATABASE_SUFFIX = /_(?:test|staging)$/;
 
 function readMariaDbConfig(env = process.env) {
-  const host = String(env.MARIADB_HOST || '').trim().toLowerCase();
-  const database = String(env.MARIADB_DATABASE || '').trim();
-  const user = String(env.MARIADB_USER || '').trim();
-  const password = env.MARIADB_PASSWORD;
+  // CI may supply a single disposable URL; production/staging runtime uses
+  // explicit fields. Both paths pass through the same loopback and DB-suffix guards.
+  let urlConfig = null;
+  if (env.MARIADB_TEST_URL) {
+    let parsed;
+    try { parsed = new URL(env.MARIADB_TEST_URL); }
+    catch (_) { throw new Error('MARIADB_TEST_URL is invalid.'); }
+    if (parsed.protocol !== 'mariadb:' && parsed.protocol !== 'mysql:') {
+      throw new Error('MARIADB_TEST_URL must use the mariadb:// or mysql:// protocol.');
+    }
+    urlConfig = {
+      host: parsed.hostname,
+      port: parsed.port || '3306',
+      database: decodeURIComponent(parsed.pathname.replace(/^\\//, '')),
+      user: decodeURIComponent(parsed.username),
+      password: decodeURIComponent(parsed.password)
+    };
+  }
+  const host = String(env.MARIADB_HOST || urlConfig?.host || '').trim().toLowerCase();
+  const database = String(env.MARIADB_DATABASE || urlConfig?.database || '').trim();
+  const user = String(env.MARIADB_USER || urlConfig?.user || '').trim();
+  const password = env.MARIADB_PASSWORD ?? urlConfig?.password;
 
   if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
     throw new Error('MariaDB staging connection blocked: MARIADB_HOST must be loopback.');
@@ -21,7 +39,7 @@ function readMariaDbConfig(env = process.env) {
     throw new Error('MariaDB staging connection blocked: use a dedicated non-root user and a configured password.');
   }
 
-  const port = Number(env.MARIADB_PORT || 3306);
+  const port = Number(env.MARIADB_PORT || urlConfig?.port || 3306);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('MARIADB_PORT is invalid.');
   }
