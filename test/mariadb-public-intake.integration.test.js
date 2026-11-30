@@ -38,7 +38,7 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
   let server;
   try {
     const schema = await fs.readFile(path.join(__dirname, '../migrations/mariadb/001_public_intake.sql'), 'utf8');
-    const executableSchema = schema.replace(/^\\s*--.*$/gm, '');
+    const executableSchema = schema.replace(/^\s*--.*$/gm, '');
     for (const statement of executableSchema.split(';').map(part => part.trim()).filter(Boolean)) {
       await db.query(statement);
     }
