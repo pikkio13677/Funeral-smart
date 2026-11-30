@@ -21,7 +21,7 @@ function assertDisposableTestDatabase(value) {
 
 test('MariaDB public-intake integration (disposable database)', { skip: !enabled }, async () => {
   assertDisposableTestDatabase(connectionUrl);
-  const pool = mariadb.createPool({ uri: connectionUrl, connectionLimit: 2, acquireTimeout: 10000 });
+  const parsedUrl = new URL(connectionUrl);\n  const pool = mariadb.createPool({\n    host: parsedUrl.hostname,\n    port: Number(parsedUrl.port || 3306),\n    user: decodeURIComponent(parsedUrl.username),\n    password: decodeURIComponent(parsedUrl.password),\n    database: decodeURIComponent(parsedUrl.pathname.replace(/^\\//, '')),\n    connectionLimit: 2,\n    acquireTimeout: 10000\n  });
   const db = createMariaDbAdapter(pool);
   try {
     const schema = await fs.readFile(path.join(__dirname, '../migrations/mariadb/001_public_intake.sql'), 'utf8');
