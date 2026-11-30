@@ -18,7 +18,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
   }
   const pool = mariadb.createPool({
     host:url.hostname, port:Number(url.port||3306), user:decodeURIComponent(url.username),
-    password:decodeURIComponent(url.password), database, connectionLimit:2
+    password:decodeURIComponent(url.password), database, connectionLimit:8
   });
   const userId=crypto.randomUUID(), inviteeId=crypto.randomUUID(), providerId=crypto.randomUUID(), accessId=crypto.randomUUID();
   const inviteeEmail='invitee-'+inviteeId.slice(0,8)+'@example.invalid';
@@ -111,8 +111,8 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       body: JSON.stringify({ status: 'accepted', reason: 'Risposta concorrente di collaudo' })
     };
     const parallelResults = await Promise.all([
-      fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', parallelPayload),
-      fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', parallelPayload)
+      fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', { ...parallelPayload, signal: AbortSignal.timeout(15000) }),
+      fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', { ...parallelPayload, signal: AbortSignal.timeout(15000) })
     ]);
     assert.deepEqual(parallelResults.map(response => response.status).sort(), [200, 409]);
     const parallelRows = await pool.query(
@@ -136,8 +136,8 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       body: JSON.stringify({ token: acceptanceToken })
     };
     const simultaneousAcceptances = await Promise.all([
-      fetch(baseUrl + '/portal/invitations/accept', acceptOptions),
-      fetch(baseUrl + '/portal/invitations/accept', acceptOptions)
+      fetch(baseUrl + '/portal/invitations/accept', { ...acceptOptions, signal: AbortSignal.timeout(15000) }),
+      fetch(baseUrl + '/portal/invitations/accept', { ...acceptOptions, signal: AbortSignal.timeout(15000) })
     ]);
     assert.deepEqual(simultaneousAcceptances.map(response => response.status).sort(), [201, 400]);
     const acceptedInvite = await pool.query(
