@@ -7,6 +7,7 @@ const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createAuth = require('../auth');
 const createPlatformAccess = require('../platform-access');
+const createPlatformCompanyRouter = require('../platform-company-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -40,6 +41,7 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
   const adapter = createMariaDbAdapter(pool);
   const auth = createAuth(adapter);
   const platform = createPlatformAccess(adapter);
+  const platformCompanyId = crypto.randomUUID();
   const testId = crypto.randomUUID();
   let userId = null;
   const username = 'auth-maria-' + testId.slice(0, 8);
@@ -91,6 +93,34 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     assert.equal(deniedAccess.statusCode, 403);
 
     await adapter.query('UPDATE app_users SET totp_enabled_at = NOW(3) WHERE id = ?', [createdId]);
+    await adapter.query('INSERT INTO companies (id, legal_name, city, status) VALUES (?, ?, ?, ?)', [platformCompanyId, 'Company Platform Test', 'Roma', 'active']);
+    const platformCompanyRouter = createPlatformCompanyRouter(adapter, {
+      authenticate: (_req, _res, next) => next(),
+      requirePlatformRole: () => (_req, _res, next) => next()
+    });
+    const companyList = response();
+    await routeHandler(platformCompanyRouter, '/companies', 'get')({ query: { status: 'active', q: 'platform', limit: '10' } }, companyList, error => { throw error; });
+    assert.ok(companyList.body.data.some(row => row.id === platformCompanyId));
+    const companyDetail = response();
+    await routeHandler(platformCompanyRouter, '/companies/:companyId', 'get')({ params: { companyId: platformCompanyId } }, companyDetail, error => { throw error; });
+    assert.equal(companyDetail.body.data.legalName, 'Company Platform Test');
+    assert.equal(Number(companyDetail.body.data.memberCount), 0);
+    const companyMembers = response();
+    await routeHandler(platformCompanyRouter, '/companies/:companyId/members', 'get')({ params: { companyId: platformCompanyId }, query: { limit: '10' } }, companyMembers, error => { throw error; });
+    assert.equal(companyMembers.body.data.length, 0);
+    const statusChange = response();
+    await routeHandler(platformCompanyRouter, '/companies/:companyId/status', 'patch')({
+      params: { companyId: platformCompanyId },
+      body: { status: 'suspended', reason: 'Sospensione di test controllata' },
+      user: { id: createdId, username }, ip: '127.0.0.1'
+    }, statusChange, error => { throw error; });
+    assert.equal(statusChange.body.data.status, 'suspended');
+    const platformAudit = response();
+    await routeHandler(platformCompanyRouter, '/audit', 'get')({
+      query: { resource: 'company', resourceId: platformCompanyId, limit: '10' }
+    }, platformAudit, error => { throw error; });
+    assert.equal(platformAudit.body.data[0].action, 'platform.company.suspended');
+
     const allowedAccess = response();
     const platformReq = { user: { id: createdId } };
     await platform.requirePlatformRole('owner')(platformReq, allowedAccess, error => { nextError = error || null; });
@@ -105,6 +135,8 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     assert.ok(Number(counts.rows[0].auditRows) >= 2);
   } finally {
     if (userId) {
+      await adapter.query('DELETE FROM platform_audit_log WHERE resource_id = ?', [platformCompanyId]);
+      await adapter.query('DELETE FROM companies WHERE id = ?', [platformCompanyId]);
       await adapter.query('DELETE FROM app_sessions WHERE user_id = ?', [userId]);
       await adapter.query('DELETE FROM audit_log WHERE user_id = ?', [userId]);
       await adapter.query('DELETE FROM platform_access WHERE user_id = ?', [userId]);
