@@ -18,7 +18,8 @@ function hashToken(value) {
 }
 
 function createTenantInvitationRegistrationRouter({ pool, passwordHasher = hashPassword } = {}) {
-  if (!pool || typeof pool.query !== 'function') throw new TypeError('A PostgreSQL or MariaDB database adapter is required.');
+  if (!pool || (typeof pool.query !== 'function' && typeof pool.connect !== 'function')) throw new TypeError('A PostgreSQL or MariaDB database adapter is required.');
+  if (typeof pool.query !== 'function' && pool.dialect === 'mariadb') throw new TypeError('MariaDB adapter must expose query().');
   const maria = pool.dialect === 'mariadb';
   if (!maria && pool.dialect && pool.dialect !== 'postgres') throw new TypeError('Unsupported database dialect for invitation registration.');
   if (maria && typeof pool.transaction !== 'function') throw new TypeError('MariaDB invitation registration requires transaction support.');
