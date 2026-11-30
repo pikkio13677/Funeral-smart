@@ -52,6 +52,6 @@ test('invitation acceptance requires an authenticated user and valid token paylo
  await withServer(pool,async url=>{
   const response=await fetch(url+'/portal/invitations/accept',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:'short'})});
   assert.equal(response.status,400);
-  assert.equal(pool.calls.length,1);
+  assert.equal(pool.calls.length,0);
  });
 });
