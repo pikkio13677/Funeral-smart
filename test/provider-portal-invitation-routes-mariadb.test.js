@@ -8,13 +8,13 @@ const PROVIDER='22222222-2222-4222-8222-222222222222';
 const USER='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 async function withServer(pool,fn,role='provider_admin'){
  const app=express(); app.use(express.json());
- app.use('/portal',createRouter({pool,authenticate(req,res,next){req.user={id:USER,role:'user'};req.provider={providerId:PROVIDER,role};next();},sendInvitationEmail:async()=>{},publicAppUrl:'https://funeralsmart.app'}));
+ app.use('/portal',createRouter({pool,authenticate(req,res,next){req.user={id:role==='provider_operator'?'operator-user':USER,role:'user'};req.provider={providerId:PROVIDER,role};next();},sendInvitationEmail:async()=>{},publicAppUrl:'https://funeralsmart.app'}));
  const server=http.createServer(app); await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  try{await fn('http://127.0.0.1:'+server.address().port);}finally{await new Promise(resolve=>server.close(resolve));}
 }
 function fakePool({rows=[],transactionResult}={}){
  const calls=[];
- return {dialect:'mariadb',calls,async query(sql,args){calls.push({sql,args});return {rows,rowCount:rows.length};},
+ return {dialect:'mariadb',calls,async query(sql,args){calls.push({sql,args});if(/FROM provider_user_access access/.test(sql))return {rows:[{providerId:PROVIDER,role:args?.[0]==='operator-user'?'provider_operator':'provider_admin',businessName:'Impresa test'}],rowCount:1};return {rows,rowCount:rows.length};},
   async transaction(work){return work({async query(sql,args){calls.push({sql,args});if(transactionResult)return transactionResult(sql,args);return {rows:[],rowCount:0,insertId:1};}});}
  };
 }
