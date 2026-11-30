@@ -32,7 +32,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
   try {
     await pool.query("INSERT INTO app_users(id,username,display_name,password_hash,role,email,email_verified_at) VALUES(?,?,?,'test-hash','operator',?,NOW(3))",
       [userId,'provider-portal-'+userId.slice(0,8),'Provider Portal Test','provider-'+userId.slice(0,8)+'@example.invalid']);
-    await pool.query("INSERT INTO app_users(id,username,display_name,password_hash,role,email,email_verified_at) VALUES(?,?,?,'test-hash','user',?,NOW(3))",
+    await pool.query("INSERT INTO app_users(id,username,display_name,password_hash,role,email,email_verified_at) VALUES(?,?,?,'test-hash','operator',?,NOW(3))",
       [inviteeId,'provider-invitee-'+inviteeId.slice(0,8),'Provider Invitee Test',inviteeEmail]);
     await pool.query("INSERT INTO providers(id,business_name,vat_number,city,status,verification_date) VALUES(?,?,?,'Brescia','verified',NOW(3))",
       [providerId,'Impresa Portale Test','PV'+providerId.slice(0,8)]);
