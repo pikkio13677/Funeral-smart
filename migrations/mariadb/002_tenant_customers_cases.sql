@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS funeral_cases (
   deceased_last_name VARCHAR(100) NOT NULL,
   date_of_death DATE NULL,
   service_type VARCHAR(80) NOT NULL,
-  service_date DATE NULL,
+  service_date DATETIME(3) NULL,
   location VARCHAR(180) NULL,
   destination VARCHAR(180) NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'open',
