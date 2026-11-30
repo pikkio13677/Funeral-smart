@@ -71,3 +71,33 @@ La conversione delle route operative non basta a selezionare MariaDB come databa
 Inoltre la dashboard admin e la console piattaforma leggono le richieste pubbliche da PostgreSQL: spostare soltanto le scritture pubbliche su MariaDB renderebbe i dati non visibili ai relativi pannelli. Non attivare quindi il driver MariaDB per tutto il server né spostare le route pubbliche fino a quando letture, scritture e autenticazione non sono state convertite in modo coerente.
 
 Il passaggio corretto è convertire prima il piano identità/tenant/piattaforma e i pannelli che leggono i dati, quindi collegare i pool al server con un preflight misto o MariaDB completo e test end-to-end. Nessuna connessione a Hestia è stata effettuata.
+
+## Correzione CI e avanzamento identità/tenant — 30 novembre 2026
+
+### Errori GitHub notificati e risolti
+
+- Le due esecuzioni 46422691219 e 46422681197 fallivano nel test gestionale perché lo schema tenant non veniva applicato integralmente prima dei test: mancava la tabella `staff` nel database di quelle esecuzioni.
+- La successiva introduzione del migration runner ha esposto un secondo problema: il runtime leggeva solo `MARIADB_HOST` e ignorava `MARIADB_TEST_URL`, già usata dal workflow.
+- Il parser runtime ora supporta la URL di test, ma applica comunque i controlli di sicurezza su host loopback, database con suffisso `_test`/`_staging` e utente non-root.
+- È stato corretto anche il parsing del percorso database e il workflow ora applica le migrazioni prima di avviare i test.
+- Migrazione 004: una colonna generata MariaDB per i challenge email è stata corretta usando un flag generato numerico.
+- Ultima esecuzione verificata: [run 46427106373](https://github.com/pikkio13677/Funeral-smart/actions/runs/46427106373), entrambi i job `mariadb-public-intake` e `node-tests` conclusi `success`.
+
+### Componenti ora con supporto MariaDB esplicito e testato
+
+- Schema identità, sessioni, MFA, audit, aziende, membership, inviti, verifica email e accesso piattaforma: `004_identity_tenant_platform.sql`.
+- Autenticazione, login, sessioni, bootstrap proprietario e gate MFA: `auth.js`.
+- Middleware di contesto tenant: `tenant-context.js`.
+- Autorizzazione piattaforma: `platform-access.js`.
+- Profilo azienda, gestione membership e protezione dell'ultimo amministratore attivo: `tenant-company-admin-routes.js`.
+- Registro attività tenant con paginazione: `tenant-audit-routes.js`.
+- Test automatici aggiunti per bootstrap/login/MFA gate, contesto tenant, gestione azienda e audit.
+
+Questi componenti mantengono il ramo PostgreSQL e selezionano query MariaDB esplicite quando ricevono l'adapter MariaDB. Il server Express non è ancora stato collegato a questo adapter.
+
+### Prossimi moduli da convertire
+
+1. Inviti aziendali e registrazione/accettazione inviti, inclusi i relativi audit e i test con email stub.
+2. Console piattaforma: accesso, gestione aziende, audit, assegnazioni richieste e marketplace.
+3. Portale imprese: accesso, inviti, risposte e audit.
+4. Preflight/cutover readiness, migration runner e bootstrap server; solo dopo test completi sarà possibile valutare il collegamento al listener Express.
