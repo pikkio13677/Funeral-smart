@@ -7,6 +7,7 @@ const path = require('node:path');
 const http = require('node:http');
 const express = require('express');
 const mariadb = require('mariadb');
+const crypto = require('node:crypto');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createPublicIntakeRouter = require('../public-intake-routes');
 
@@ -36,15 +37,15 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
   });
   const db = createMariaDbAdapter(pool);
   let server;
+  const testSuffix = crypto.randomUUID().slice(0, 8);
+  const inquiryIds = [];
+  const providerApplicationIds = [];
   try {
     const schema = await fs.readFile(path.join(__dirname, '../migrations/mariadb/001_public_intake.sql'), 'utf8');
     const executableSchema = schema.replace(/^\s*--.*$/gm, '');
     for (const statement of executableSchema.split(';').map(part => part.trim()).filter(Boolean)) {
       await db.query(statement);
     }
-
-    await db.query('DELETE FROM inquiries');
-    await db.query('DELETE FROM provider_applications');
 
     const app = express();
     app.use(express.json({ limit: '30kb' }));
@@ -77,7 +78,7 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        city: 'Torino',
+        city: 'Torino-' + testSuffix,
         serviceType: 'Cremazione + Sepoltura',
         contactEmail: 'family@example.invalid',
         privacyConsent: true
@@ -86,12 +87,13 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
     const inquiryBody = await inquiryResponse.json();
     assert.equal(inquiryResponse.status, 201, JSON.stringify(inquiryBody));
     assert.ok(inquiryBody.data.id > 0);
+    inquiryIds.push(inquiryBody.data.id);
     assert.ok(inquiryBody.data.createdAt);
     assert.equal(inquiryBody.message, 'Richiesta ricevuta. Non è ancora stata inoltrata a un’impresa.');
 
     const providerPayload = {
       businessName: 'Impresa Test',
-      vatNumber: 'ITTEST000000001',
+      vatNumber: 'ITTEST' + testSuffix.toUpperCase(),
       city: 'Torino',
       email: 'provider@example.invalid',
       acceptsVerification: true
@@ -104,6 +106,7 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
     const providerBody = await providerResponse.json();
     assert.equal(providerResponse.status, 201, JSON.stringify(providerBody));
     assert.ok(providerBody.data.id > 0);
+    providerApplicationIds.push(providerBody.data.id);
     assert.ok(providerBody.data.createdAt);
 
     const duplicateResponse = await fetch(`${baseUrl}/provider-applications`, {
@@ -122,7 +125,7 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
 
     assert.equal(notificationCalls.length, 2, 'only successful submissions should trigger notification stubs');
     assert.deepEqual(notificationCalls.map(call => call.type), ['inquiry', 'provider']);
-    const stored = await db.query('SELECT city, service_type AS serviceType FROM inquiries');
+    const stored = await db.query('SELECT city, service_type AS serviceType FROM inquiries WHERE id = ?', [inquiryBody.data.id]);
     assert.equal(stored.rows.length, 1);
 
     assert.equal(stored.rows[0].serviceType, 'Cremazione + Sepoltura');
@@ -132,9 +135,10 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
         `INSERT INTO inquiries
           (city, service_type, contact_email, privacy_consent, status)
          VALUES (?, ?, ?, ?, ?)`,
-        ['Bologna-transaction-commit', 'Sepoltura', 'commit@example.invalid', true, 'received']
+        ['Bologna-transaction-commit-' + testSuffix, 'Sepoltura', 'commit-' + testSuffix + '@example.invalid', true, 'received']
       );
       assert.ok(insert.insertId > 0);
+      inquiryIds.push(insert.insertId);
       const selected = await tx.query(
         'SELECT city FROM inquiries WHERE id = ?',
         [insert.insertId]
@@ -149,19 +153,23 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
         `INSERT INTO inquiries
           (city, service_type, contact_email, privacy_consent, status)
          VALUES (?, ?, ?, ?, ?)`,
-        ['Bologna-transaction-rollback', 'Sepoltura', 'rollback@example.invalid', true, 'received']
+        ['Bologna-transaction-rollback-' + testSuffix, 'Sepoltura', 'rollback-' + testSuffix + '@example.invalid', true, 'received']
       );
       throw new Error('forced rollback test');
     }), /forced rollback test/);
     const rolledBack = await db.query(
       'SELECT id FROM inquiries WHERE city = ?',
-      ['Bologna-transaction-rollback']
+      ['Bologna-transaction-rollback-' + testSuffix]
     );
     assert.equal(rolledBack.rowCount, 0, 'failed transaction must not persist its insert');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
-    await db.query('DELETE FROM inquiries').catch(() => {});
-    await db.query('DELETE FROM provider_applications').catch(() => {});
+    for (const id of inquiryIds.reverse()) {
+      await db.query('DELETE FROM inquiries WHERE id = ?', [id]).catch(() => {});
+    }
+    for (const id of providerApplicationIds) {
+      await db.query('DELETE FROM provider_applications WHERE id = ?', [id]).catch(() => {});
+    }
     await db.close();
   }
 });
