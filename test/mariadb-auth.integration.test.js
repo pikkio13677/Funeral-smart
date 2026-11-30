@@ -8,6 +8,7 @@ const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createAuth = require('../auth');
 const createPlatformAccess = require('../platform-access');
 const createPlatformCompanyRouter = require('../platform-company-routes');
+const createProviderPortalSecurity = require('../provider-portal-security');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -42,6 +43,7 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
   const auth = createAuth(adapter);
   const platform = createPlatformAccess(adapter);
   const platformCompanyId = crypto.randomUUID();
+  const providerId = crypto.randomUUID();
   const testId = crypto.randomUUID();
   let userId = null;
   const username = 'auth-maria-' + testId.slice(0, 8);
@@ -81,6 +83,28 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     assert.equal(authError, null);
     assert.equal(authReq.user.id, createdId);
     assert.equal(authReq.user.role, 'platform_owner');
+
+    // Exercise the real fs_session cookie through the provider-admin MFA gate.
+    await adapter.query(
+      "INSERT INTO providers (id,business_name,vat_number,city,status,verification_date) VALUES (?,?,?,?, 'verified', NOW(3))",
+      [providerId, 'Provider MFA Integration Test', 'MFA' + testId.replace(/-/g, '').slice(0, 17), 'Roma']
+    );
+    await adapter.query(
+      "INSERT INTO provider_user_access (id,provider_id,user_id,role,status) VALUES (?,?,?,'provider_admin','active')",
+      [crypto.randomUUID(), providerId, createdId]
+    );
+    const providerSecurity = createProviderPortalSecurity(adapter);
+    const mfaDenied = response();
+    let mfaNextError = null;
+    await providerSecurity.requireProviderAdminMfa(authReq, mfaDenied, error => { mfaNextError = error || null; });
+    assert.equal(mfaNextError, null);
+    assert.equal(mfaDenied.statusCode, 403);
+    assert.equal(mfaDenied.body.code, 'PROVIDER_ADMIN_MFA_REQUIRED');
+    await adapter.query('UPDATE app_users SET totp_enabled_at = NOW(3) WHERE id = ?', [createdId]);
+    let mfaAllowed = false;
+    await providerSecurity.requireProviderAdminMfa(authReq, response(), error => { mfaNextError = error || null; mfaAllowed = !error; });
+    assert.equal(mfaNextError, null);
+    assert.equal(mfaAllowed, true);
 
     const meResponse = response();
     routeHandler(auth.router, '/me', 'get')(authReq, meResponse);
@@ -135,6 +159,8 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     assert.ok(Number(counts.rows[0].auditRows) >= 2);
   } finally {
     if (userId) {
+      await adapter.query('DELETE FROM provider_user_access WHERE provider_id = ? AND user_id = ?', [providerId, userId]);
+      await adapter.query('DELETE FROM providers WHERE id = ?', [providerId]);
       await adapter.query('DELETE FROM platform_audit_log WHERE resource_id = ?', [platformCompanyId]);
       await adapter.query('DELETE FROM companies WHERE id = ?', [platformCompanyId]);
       await adapter.query('DELETE FROM app_sessions WHERE user_id = ?', [userId]);
