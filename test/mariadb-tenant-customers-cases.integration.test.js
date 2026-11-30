@@ -121,6 +121,62 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       ),
       error => Boolean(error)
     );
+    const staffA = '88888888-8888-4888-8888-888888888888';
+    const staffB = '99999999-9999-4999-8999-999999999999';
+    const itemA = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const itemB = 'bbbbbbbb-1111-4111-8111-111111111111';
+    const invoiceA = 'cccccccc-1111-4111-8111-111111111111';
+    const invoiceB = 'dddddddd-1111-4111-8111-111111111111';
+    const paymentA = 'eeeeeeee-1111-4111-8111-111111111111';
+
+    await pool.query(
+      'INSERT INTO staff (id, company_id, first_name, last_name, role) VALUES (?, ?, ?, ?, ?), (?, ?, ?, ?, ?)',
+      [staffA, companyA, 'Ada', 'Verdi', 'admin', staffB, companyB, 'Luca', 'Neri', 'admin']
+    );
+    await pool.query(
+      'INSERT INTO inventory_items (id, company_id, name, category) VALUES (?, ?, ?, ?), (?, ?, ?, ?)',
+      [itemA, companyA, 'Cofano demo A', 'cofani', itemB, companyB, 'Cofano demo B', 'cofani']
+    );
+    await assert.rejects(
+      pool.query(
+        'INSERT INTO stock_movements (id, company_id, item_id, movement_type, quantity) VALUES (?, ?, ?, ?, ?)',
+        ['12121212-1212-4121-8121-121212121212', companyA, itemB, 'out', 1]
+      ),
+      error => Boolean(error)
+    );
+    await assert.rejects(
+      pool.query(
+        'INSERT INTO tasks (id, company_id, title, assigned_to) VALUES (?, ?, ?, ?)',
+        ['13131313-1313-4131-8131-131313131313', companyA, 'Task cross tenant', staffB]
+      ),
+      error => Boolean(error)
+    );
+    await pool.query(
+      'INSERT INTO invoices (id, company_id, invoice_number, case_id, customer_id, amount) VALUES (?, ?, ?, ?, ?, ?)',
+      [invoiceA, companyA, 'INV-001', caseA, customerA, 100]
+    );
+    await assert.rejects(
+      pool.query(
+        'INSERT INTO invoices (id, company_id, invoice_number, case_id, amount) VALUES (?, ?, ?, ?, ?)',
+        ['14141414-1414-4141-8141-141414141414', companyA, 'INV-002', caseB, 100]
+      ),
+      error => Boolean(error)
+    );
+    await pool.query(
+      'INSERT INTO invoices (id, company_id, invoice_number, amount) VALUES (?, ?, ?, ?)',
+      [invoiceB, companyB, 'INV-001', 100]
+    );
+    await pool.query(
+      'INSERT INTO payments (id, company_id, invoice_id, amount, method) VALUES (?, ?, ?, ?, ?)',
+      [paymentA, companyA, invoiceA, 40, 'bank']
+    );
+    await assert.rejects(
+      pool.query(
+        'INSERT INTO payments (id, company_id, invoice_id, amount, method) VALUES (?, ?, ?, ?, ?)',
+        ['15151515-1515-4151-8151-151515151515', companyA, invoiceB, 10, 'bank']
+      ),
+      error => Boolean(error)
+    );
   } finally {
     await pool.query('DELETE FROM funeral_cases').catch(() => {});
     await pool.query('DELETE FROM customers').catch(() => {});
