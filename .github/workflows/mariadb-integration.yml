@@ -38,7 +38,7 @@ jobs:
       - name: Apply MariaDB migrations using guarded staging runner
         run: node migrate-mariadb.js
       - name: Run MariaDB runtime and integration tests against disposable service
-        run: node --test test/mariadb-runtime.test.js test/mariadb-public-intake.integration.test.js test/mariadb-tenant-customers-cases.integration.test.js
+        run: node --test test/mariadb-runtime.test.js test/mariadb-identity.test.js test/mariadb-public-intake.integration.test.js test/mariadb-tenant-customers-cases.integration.test.js
 
   node-tests:
     runs-on: ubuntu-latest
