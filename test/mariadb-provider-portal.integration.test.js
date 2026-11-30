@@ -75,7 +75,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
 
     const invitationsResponse = await fetch(baseUrl + '/portal/invitations');
     assert.equal(invitationsResponse.status, 200);
-    assert.equal((await invitationsResponse.json()).data.length, 1);
+    assert.equal((await invitationsResponse.json()).data.length, 2);
 
     const inquiries = await fetch(baseUrl + '/portal/inquiries');
     assert.equal(inquiries.status, 200);
