@@ -40,8 +40,9 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
   const adapter = createMariaDbAdapter(pool);
   const auth = createAuth(adapter);
   const platform = createPlatformAccess(adapter);
-  const userId = crypto.randomUUID();
-  const username = 'auth-maria-' + userId.slice(0, 8);
+  const testId = crypto.randomUUID();
+  let userId = null;
+  const username = 'auth-maria-' + testId.slice(0, 8);
   const oldToken = process.env.BOOTSTRAP_ADMIN_TOKEN;
   const bootstrapToken = 'maria-db-isolated-bootstrap-token-2026';
   process.env.BOOTSTRAP_ADMIN_TOKEN = bootstrapToken;
