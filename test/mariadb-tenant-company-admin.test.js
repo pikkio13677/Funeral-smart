@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createTenantCompanyAdminRouter = require('../tenant-company-admin-routes');
+const createTenantAuditRouter = require('../tenant-audit-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -88,6 +89,12 @@ test('MariaDB tenant company administration preserves final active administrator
       [ids.company, ids.adminMembership]
     );
     assert.equal(Number(audit.rows[0].total), 1);
+
+    const auditRouter = createTenantAuditRouter(adapter);
+    const activity = response();
+    await routeHandler(auditRouter, '/company/activity', 'get')({ ...reqBase, query: { limit: '10' } }, activity, error => { throw error; });
+    assert.equal(activity.body.data.length, 1);
+    assert.equal(activity.body.data[0].action, 'company.membership.updated');
   } finally {
     await adapter.query('DELETE FROM audit_log WHERE company_id = ?', [ids.company]);
     await adapter.query('DELETE FROM company_memberships WHERE company_id = ?', [ids.company]);
