@@ -2,7 +2,7 @@ name: MariaDB isolated integration
 
 on:
   push:
-    branches: ["work/mariadb-conversion-audit"]
+    branches: ["work/mariadb-conversion-audit", "work/andrea44-security-fixes"]
   pull_request:
     branches: ["staging/neon-external-database"]
 
