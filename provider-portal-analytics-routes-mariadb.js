@@ -15,7 +15,7 @@ function createMariaDbProviderAnalyticsRouter(pool) {
 
     try {
       const summaryResult = await pool.query(
-        `SELECT
+        `SELECT DATE_FORMAT(CURRENT_DATE, '%Y-%m') AS currentMonth,
            (SELECT COUNT(*)
               FROM inquiry_provider_assignments assignment
              WHERE assignment.provider_id = ?
@@ -78,10 +78,11 @@ function createMariaDbProviderAnalyticsRouter(pool) {
 
       const assignmentsByMonth = new Map(trendResult.rows.map(row => [row.month, row]));
       const responsesByMonth = new Map(responseTrend.rows.map(row => [row.month, row]));
-      const now = new Date();
+      const currentMonth = String(summaryResult.rows[0]?.currentMonth || new Date().toISOString().slice(0, 7));
+      const [currentYear, currentMonthNumber] = currentMonth.split('-').map(Number);
       const trend = [];
       for (let offset = 5; offset >= 0; offset -= 1) {
-        const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
+        const date = new Date(Date.UTC(currentYear, currentMonthNumber - 1 - offset, 1));
         const month = date.toISOString().slice(0, 7);
         const assignments = assignmentsByMonth.get(month) || {};
         const responses = responsesByMonth.get(month) || {};
