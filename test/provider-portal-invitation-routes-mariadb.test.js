@@ -56,3 +56,22 @@ test('invitation acceptance requires an authenticated user and valid token paylo
   assert.equal(pool.calls.length,0);
  });
 });
+
+ 
+test('invitation creation rejects an email with a revoked membership instead of issuing an unusable token',async()=>{
+ const pool=fakePool({transactionResult(sql){
+  if(/SELECT business_name/.test(sql)) return {rows:[{businessName:'Impresa test'}],rowCount:1};
+  if(/FROM provider_user_access access/.test(sql)) return {rows:[{id:'revoked-access',status:'revoked'}],rowCount:1};
+  return {rows:[],rowCount:0,insertId:1};
+ }});
+ await withServer(pool,async url=>{
+  const response=await fetch(url+'/portal/invitations',{
+   method:'POST',
+   headers:{'content-type':'application/json'},
+   body:JSON.stringify({email:'collega@example.com',role:'provider_operator'})
+  });
+  assert.equal(response.status,409);
+  assert.match((await response.json()).error,/accesso precedente revocato o sospeso/i);
+  assert.equal(pool.calls.some(call=>/INSERT INTO provider_user_invitations/.test(call.sql)),false);
+ });
+});
