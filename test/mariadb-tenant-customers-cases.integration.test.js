@@ -7,6 +7,7 @@ const path = require('node:path');
 const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createTenantCustomersCasesRouter = require('../tenant-customers-cases-routes');
+const createTenantStaffVehiclesRouter = require('../tenant-staff-vehicles-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -235,6 +236,39 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       body: { status: 'planned' }
     }, statusResponse, error => { throw error; });
     assert.equal(statusResponse.body.data.status, 'planned');
+
+    const staffVehicleRouter = createTenantStaffVehiclesRouter(adapter);
+    const staffResponse = mockResponse();
+    await routeHandler(staffVehicleRouter, '/staff', 'post')({
+      tenant,
+      body: { firstName: 'Operatore', lastName: 'Test', role: 'Autista' }
+    }, staffResponse, error => { throw error; });
+    assert.equal(staffResponse.statusCode, 201);
+    assert.ok(staffResponse.body.data.id);
+
+    const staffList = mockResponse();
+    await routeHandler(staffVehicleRouter, '/staff', 'get')({ tenant }, staffList, error => { throw error; });
+    assert.ok(staffList.body.data.some(row => row.id === staffResponse.body.data.id));
+
+    const staffActive = mockResponse();
+    await routeHandler(staffVehicleRouter, '/staff/:id/active', 'patch')({
+      tenant, params: { id: staffResponse.body.data.id }, body: { active: false }
+    }, staffActive, error => { throw error; });
+    assert.equal(Boolean(staffActive.body.data.active), false);
+
+    const vehicleResponse = mockResponse();
+    await routeHandler(staffVehicleRouter, '/vehicles', 'post')({
+      tenant,
+      body: { plate: 'FS-TEST-01', makeModel: 'Mezzo demo', vehicleType: 'Funebre' }
+    }, vehicleResponse, error => { throw error; });
+    assert.equal(vehicleResponse.statusCode, 201);
+    assert.equal(vehicleResponse.body.data.plate, 'FS-TEST-01');
+
+    const vehicleStatus = mockResponse();
+    await routeHandler(staffVehicleRouter, '/vehicles/:id/status', 'patch')({
+      tenant, params: { id: vehicleResponse.body.data.id }, body: { status: 'maintenance' }
+    }, vehicleStatus, error => { throw error; });
+    assert.equal(vehicleStatus.body.data.status, 'maintenance');
 
   } finally {
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
