@@ -72,6 +72,13 @@ app.get('/api/v1/providers', async (req, res, next) => {
   const parsed = z.object({ city: z.string().trim().max(100).optional(), service: z.string().trim().max(80).optional() }).safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: 'Filtri non validi' });
   try {
+    if (pool.dialect === 'mariadb') {
+      const clauses = [], values = [];
+      if (parsed.data.city) { clauses.push('(p.city LIKE ? OR p.province LIKE ?)'); values.push('%' + parsed.data.city + '%', '%' + parsed.data.city + '%'); }
+      if (parsed.data.service) { clauses.push('EXISTS (SELECT 1 FROM provider_services ps JOIN service_types st ON st.id=ps.service_type_id WHERE ps.provider_id=p.id AND st.code=?)'); values.push(parsed.data.service); }
+      const result = await pool.query("SELECT p.id,p.business_name AS businessName,p.city,p.province,p.website,p.phone,p.verification_date AS verificationDate FROM providers p WHERE p.status='verified' " + (clauses.length ? 'AND ' + clauses.join(' AND ') : '') + ' ORDER BY p.business_name LIMIT 100', values);
+      return res.json({ data: result.rows, count: result.rows.length, note: 'Sono mostrate esclusivamente imprese con stato verificato.' });
+    }
     const values = []; let where = "p.status = 'verified'";
     if (parsed.data.city) { values.push(`%${parsed.data.city}%`); where += ` AND (p.city ILIKE $${values.length} OR p.province ILIKE $${values.length})`; }
     if (parsed.data.service) { values.push(parsed.data.service); where += ` AND EXISTS (SELECT 1 FROM provider_services ps JOIN service_types st ON st.id=ps.service_type_id WHERE ps.provider_id=p.id AND st.code=$${values.length})`; }
@@ -84,6 +91,13 @@ app.get('/api/v1/price-lists', async (req, res, next) => {
   const parsed = z.object({ city: z.string().trim().max(100).optional(), service: z.string().trim().max(80).optional() }).safeParse(req.query);
   if (!parsed.success) return res.status(400).json({ error: 'Filtri non validi' });
   try {
+    if (pool.dialect === 'mariadb') {
+      const clauses = [], values = [];
+      if (parsed.data.city) { clauses.push('(p.city LIKE ? OR p.province LIKE ?)'); values.push('%' + parsed.data.city + '%', '%' + parsed.data.city + '%'); }
+      if (parsed.data.service) { clauses.push('st.code = ?'); values.push(parsed.data.service); }
+      const result = await pool.query("SELECT pl.id,pl.title,pl.total_euro AS totalEuro,pl.vat_included AS vatIncluded,pl.included_items AS includedItems,pl.excluded_items AS excludedItems,pl.third_party_costs_note AS thirdPartyCostsNote,pl.valid_from AS validFrom,pl.valid_until AS validUntil,p.id AS providerId,p.business_name AS businessName,p.city,p.province,st.code AS serviceCode,st.label AS serviceLabel FROM price_lists pl JOIN providers p ON p.id=pl.provider_id JOIN service_types st ON st.id=pl.service_type_id WHERE pl.published=TRUE AND p.status='verified' " + (clauses.length ? 'AND ' + clauses.join(' AND ') : '') + ' AND (pl.valid_until IS NULL OR pl.valid_until >= CURRENT_DATE) ORDER BY p.city,p.business_name,pl.title LIMIT 200', values);
+      return res.json({ data: result.rows, count: result.rows.length, note: 'Sono mostrati solo listini pubblicati di imprese verificate. Un prezzo nullo indica che il totale va richiesto.' });
+    }
     const values = []; let where = "pl.published = TRUE AND p.status = 'verified'";
     if (parsed.data.city) { values.push(`%${parsed.data.city}%`); where += ` AND (p.city ILIKE $${values.length} OR p.province ILIKE $${values.length})`; }
     if (parsed.data.service) { values.push(parsed.data.service); where += ` AND st.code = $${values.length}`; }
@@ -102,7 +116,7 @@ app.get('/api/v1/price-lists', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-if (!multiTenantEnabled) {
+if (!multiTenantEnabled && pool.dialect !== 'mariadb') {
   app.get('/api/v1/admin/inquiries', auth.authenticate, auth.authorize, async (_req, res, next) => {
     try { const { rows } = await pool.query('SELECT id, city, service_type AS "serviceType", destination_country AS "destinationCountry", budget_euro AS "budgetEuro", notes, contact_email AS "contactEmail", contact_phone AS "contactPhone", status, created_at AS "createdAt" FROM inquiries ORDER BY created_at DESC LIMIT 200'); res.json({ data: rows }); }
     catch (e) { next(e); }
