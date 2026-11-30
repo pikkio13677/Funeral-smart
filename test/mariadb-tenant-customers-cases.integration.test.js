@@ -5,8 +5,24 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const mariadb = require('mariadb');
+const { createMariaDbAdapter } = require('../database-adapter-mariadb');
+const createTenantCustomersCasesRouter = require('../tenant-customers-cases-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
+
+function routeHandler(router, routePath, method) {
+  const layer = router.stack.find(item => item.route?.path === routePath && item.route.methods[method]);
+  assert.ok(layer, 'missing route ' + method.toUpperCase() + ' ' + routePath);
+  return layer.route.stack.at(-1).handle;
+}
+
+function mockResponse() {
+  return {
+    statusCode: 200, body: null,
+    status(code) { this.statusCode = code; return this; },
+    json(body) { this.body = body; return this; }
+  };
+}
 
 function assertDisposableTestDatabase(value) {
   const url = new URL(value);
@@ -177,6 +193,42 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       ),
       error => Boolean(error)
     );
+    const adapter = createMariaDbAdapter(pool);
+    const router = createTenantCustomersCasesRouter(adapter);
+    const tenant = { companyId: companyA, membershipId: 'abababab-abab-4bab-8bab-abababababab', role: 'admin' };
+    const customerResponse = mockResponse();
+    await routeHandler(router, '/customers', 'post')({
+      tenant,
+      body: { firstName: 'Cliente', lastName: 'ViaRoute', email: 'cliente@example.test' }
+    }, customerResponse, error => { throw error; });
+    assert.equal(customerResponse.statusCode, 201);
+    assert.ok(customerResponse.body.data.id);
+    assert.equal(customerResponse.body.data.firstName, 'Cliente');
+
+    const caseResponse = mockResponse();
+    await routeHandler(router, '/cases', 'post')({
+      tenant,
+      body: {
+        caseCode: 'FS-ROUTE-01', customerId: customerResponse.body.data.id,
+        deceasedFirstName: 'Defunto', deceasedLastName: 'Demo',
+        serviceType: 'Cremazione + Sepoltura', estimatedTotal: 1250
+      }
+    }, caseResponse, error => { throw error; });
+    assert.equal(caseResponse.statusCode, 201);
+    assert.equal(caseResponse.body.data.caseCode, 'FS-ROUTE-01');
+
+    const listResponse = mockResponse();
+    await routeHandler(router, '/cases', 'get')({ tenant }, listResponse, error => { throw error; });
+    assert.ok(listResponse.body.data.some(row => row.caseCode === 'FS-ROUTE-01'));
+
+    const statusResponse = mockResponse();
+    await routeHandler(router, '/cases/:id/status', 'patch')({
+      tenant,
+      params: { id: caseResponse.body.data.id },
+      body: { status: 'planned' }
+    }, statusResponse, error => { throw error; });
+    assert.equal(statusResponse.body.data.status, 'planned');
+
   } finally {
     await pool.query('DELETE FROM funeral_cases').catch(() => {});
     await pool.query('DELETE FROM customers').catch(() => {});
