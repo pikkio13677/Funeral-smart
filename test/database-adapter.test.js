@@ -41,6 +41,18 @@ test('transaction rolls back on callback failure and releases connection', async
   assert.deepEqual(calls, ['BEGIN', 'ROLLBACK', 'RELEASE']);
 });
 
-test('MariaDB is explicitly rejected until a real dialect implementation exists', () => {
-  assert.throws(() => createDatabaseAdapter({ driver: 'mariadb' }), /not implemented yet/);
+test('MariaDB factory requires a compatible pool and returns the MariaDB adapter', async () => {
+  assert.throws(() => createDatabaseAdapter({ driver: 'mariadb' }), /MariaDB pool/);
+  const pool = {
+    query: async () => [{ id: 9 }],
+    getConnection: async () => ({
+      beginTransaction: async () => {},
+      query: async () => [{ id: 10 }],
+      commit: async () => {}, rollback: async () => {}, release() {}
+    }),
+    end: async () => {}
+  };
+  const db = createDatabaseAdapter({ driver: 'mariadb', mariaDbPool: pool });
+  assert.equal(db.dialect, 'mariadb');
+  assert.deepEqual((await db.query('SELECT 1')).rows, [{ id: 9 }]);
 });
