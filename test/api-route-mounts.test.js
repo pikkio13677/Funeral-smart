@@ -161,3 +161,47 @@ test('PostgreSQL provider portal mount applies rate limiting and rejects a forei
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+
+test('provider portal mount enforces provider-admin MFA after cookie authentication and keeps rate limiting active', async () => {
+  const app = express();
+  let rateLimitCalls = 0;
+  let authCalls = 0;
+  const schema = {
+    providers: true, provider_user_access: true, provider_user_invitations: true,
+    provider_inquiry_responses: true, provider_portal_audit_log: true,
+    inquiry_provider_assignments: true, inquiries: true
+  };
+  const pool = {
+    dialect: 'postgres',
+    async connect() { throw new Error('No route database access expected after MFA denial.'); },
+    async query(sql) {
+      if (sql.includes('to_regclass')) return { rowCount: 1, rows: [schema] };
+      if (sql.includes('provider_user_access')) return { rowCount: 1, rows: [{ role: 'provider_admin', mfaEnabled: false }] };
+      throw new Error('Unexpected SQL in mount security test.');
+    }
+  };
+  const auth = {
+    router: express.Router(),
+    authenticate(req, _res, next) { authCalls++; req.user = { id: 'provider-admin-user' }; next(); }
+  };
+  const rateLimit = () => (_req, _res, next) => { rateLimitCalls++; next(); };
+  mountApiRouters({
+    app, pool, auth, rateLimit, emailNotifications: { async notifyProviderUserInvitation() {} },
+    env: { ENABLE_MULTI_TENANT: 'false', ENABLE_PROVIDER_PORTAL: 'true', PUBLIC_APP_URL: 'https://portal.example.invalid' }
+  });
+  const server = require('node:http').createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/v1/provider-portal/me', {
+      headers: { origin: 'https://portal.example.invalid' }
+    });
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).code, 'PROVIDER_ADMIN_MFA_REQUIRED');
+    assert.equal(rateLimitCalls, 1);
+    assert.equal(authCalls, 1);
+  } finally {
+    server.closeAllConnections?.();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
