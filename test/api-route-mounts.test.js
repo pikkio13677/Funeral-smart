@@ -89,3 +89,25 @@ test('tenant mode blocks URL-encoded global user administration paths', () => {
   }, () => assert.fail('encoded global user route should be blocked'));
   assert.equal(statusCode, 404);
 });
+
+test('MariaDB staging mounts the platform console without enabling tenant cutover and keeps unconverted provider portal disabled', () => {
+  const mounts = [];
+  const app = { use(path, ...handlers) { mounts.push({ path, handlers }); } };
+  const pool = {
+    dialect: 'mariadb',
+    async query() { return { rowCount: 0, rows: [] }; },
+    async transaction(work) { return work({ query: this.query }); }
+  };
+  const auth = { router: express.Router(), authenticate(_req,_res,next){next();}, authorize(_req,_res,next){next();} };
+  const result = mountApiRouters({
+    app,pool,auth,rateLimit:()=> (_req,_res,next)=>next(),
+    emailNotifications:{},
+    env:{ENABLE_MULTI_TENANT:'false',ENABLE_PROVIDER_PORTAL:'true',PUBLIC_APP_URL:'https://example.invalid'}
+  });
+  assert.equal(result.multiTenantEnabled,false);
+  assert.equal(result.providerPortal.enabled,false);
+  assert.equal(mounts.filter(x=>x.path==='/api/v1/platform').length,2);
+  assert.ok(result.platformRouter);
+  assert.ok(result.marketplaceRouter);
+  assert.equal(mounts.some(x=>x.path==='/api/v1/provider-portal'),false);
+});
