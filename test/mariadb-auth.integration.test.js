@@ -56,6 +56,7 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     assert.equal(bootstrapResponse.statusCode, 201);
     assert.equal(bootstrapResponse.body.data.role, 'platform_owner');
     const createdId = bootstrapResponse.body.data.id;
+    userId = createdId;
 
     const duplicateBootstrap = response();
     await routeHandler(auth.router, '/bootstrap', 'post')({
@@ -102,7 +103,6 @@ test('MariaDB auth bootstrap, login, session and platform MFA gate', { skip: !co
     );
     assert.equal(Number(counts.rows[0].sessions), 1);
     assert.ok(Number(counts.rows[0].auditRows) >= 2);
-    userId = createdId;
   } finally {
     if (userId) {
       await adapter.query('DELETE FROM app_sessions WHERE user_id = ?', [userId]);
