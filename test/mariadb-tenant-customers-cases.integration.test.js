@@ -55,7 +55,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       path.join(__dirname, '../migrations/mariadb/003_tenant_management.sql'),
       'utf8'
     );
-    const executable = (schema + '\\n' + managementSchema).replace(/^\\s*--.*$/gm, '');
+    const executable = (schema + '\n' + managementSchema).split('\n').filter(line => !line.trimStart().startsWith('--')).join('\n');
     for (const statement of executable.split(';').map(s => s.trim()).filter(Boolean)) {
       await pool.query(statement);
     }
