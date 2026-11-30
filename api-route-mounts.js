@@ -6,6 +6,7 @@ const createPlatformAccess = require('./platform-access');
 const createPlatformCompanyRouter = require('./platform-company-routes');
 const createPlatformMarketplaceRouter = require('./platform-marketplace-routes');
 const assertTenantCutoverReady = require('./tenant-cutover-guard');
+const createProviderPortalSecurity = require('./provider-portal-security');
 
 function mountApiRouters({ app, pool, auth, emailNotifications, env = process.env, rateLimit }) {
   if (!app || typeof app.use !== 'function') throw new TypeError('An Express application is required.');
@@ -62,21 +63,11 @@ function mountApiRouters({ app, pool, auth, emailNotifications, env = process.en
         return res.status(503).json({ error: 'Verifica disponibilità portale imprese non riuscita.' });
       }
     });
-    providerApi.use((req, res, next) => {
-      if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-      let expectedOrigin;
-      try {
-        const configured = new URL(env.PUBLIC_APP_URL || '');
-        if (configured.protocol !== 'https:') throw new Error('HTTPS required');
-        expectedOrigin = configured.origin;
-      } catch (_error) {
-        return res.status(503).json({ error: 'Origine HTTPS del portale non configurata.' });
-      }
-      if (req.get('origin') !== expectedOrigin) {
-        return res.status(403).json({ error: 'Origine della richiesta non autorizzata.' });
-      }
-      return next();
-    });
+    const providerSecurity = createProviderPortalSecurity(pool, env);
+    providerApi.use(providerSecurity.requireSameOrigin);
+    // Provider-admin accounts must enroll in MFA before using protected portal routes.
+    // Invite acceptance remains reachable for a new invitee with no membership yet.
+    providerApi.use(providerSecurity.requireProviderAdminMfa);
 
     const createProviderPortalRouter = require('./provider-portal-routes');
     const createProviderPortalInvitationRouter = require('./provider-portal-invitation-routes');
