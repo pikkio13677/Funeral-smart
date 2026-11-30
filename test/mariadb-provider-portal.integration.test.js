@@ -10,7 +10,7 @@ const createProviderPortalRouter = require('../provider-portal-router-mariadb');
 
 const urlValue = process.env.MARIADB_TEST_URL;
 
-test('MariaDB provider portal schema supports invitations, membership and scoped responses', { skip: !urlValue, timeout: 120000 }, async (t) => {
+test('MariaDB provider portal schema supports invitations, membership and scoped responses', { skip: !urlValue, timeout: 30000 }, async (t) => {
   const url = new URL(urlValue);
   const database = decodeURIComponent(url.pathname.slice(1));
   if (!['127.0.0.1','localhost','::1'].includes(url.hostname) || !database.endsWith('_test')) {
