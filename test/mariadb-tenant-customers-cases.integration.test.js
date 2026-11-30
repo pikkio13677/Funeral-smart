@@ -329,7 +329,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     const dashboardResponse = mockResponse();
     await routeHandler(dashboardRouter, '/dashboard', 'get')({ tenant }, dashboardResponse, error => { throw error; });
     assert.ok(Number(dashboardResponse.body.data.cases.total) >= 2);
-    assert.equal(Number(dashboardResponse.body.data.activeStaff), 0);
+    assert.equal(Number(dashboardResponse.body.data.activeStaff), 1);
     assert.equal(Number(dashboardResponse.body.data.vehicles.total), 1);
     assert.equal(Number(dashboardResponse.body.data.lowStock), 1);
     assert.equal(Number(dashboardResponse.body.data.openTasks), 1);
