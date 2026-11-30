@@ -34,7 +34,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       [assignmentId,inquiryId,providerId,userId]);
     await pool.query("INSERT INTO provider_inquiry_responses(id,assignment_id,provider_id,status,reason,responded_by_user_id) VALUES(?,?,?,'accepted','Verifica test integrazione portale',?)",
       [responseId,assignmentId,providerId,userId]);
-    await pool.query("INSERT INTO provider_portal_audit_log(provider_id,user_id,assignment_id,action,reason) VALUES(?,?,?,'inquiry.accepted','Test portale imprese')");
+    await pool.query("INSERT INTO provider_portal_audit_log(provider_id,user_id,assignment_id,action,reason) VALUES(?,?,?,'inquiry.accepted','Test portale imprese')",[providerId,userId,assignmentId]);
     const invitations=await pool.query('SELECT id,status FROM provider_user_invitations WHERE id=?',[invitationId]);
     const responses=await pool.query('SELECT status FROM provider_inquiry_responses WHERE id=?',[responseId]);
     assert.equal(invitations.length,1);
