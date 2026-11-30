@@ -200,9 +200,7 @@ function createMariaDbProviderPortalReadRouter(pool, options = {}) {
     }
   });
 
-  // Analytics remain explicitly unavailable until their PostgreSQL-specific
-  // date-series and aggregation logic is ported and independently tested.
-  router.all('/dashboard/analytics', (req, res) => res.status(501).json({ error: 'Statistiche non ancora convertite per MariaDB.' }));
+  router.use(require('./provider-portal-analytics-routes-mariadb')(pool));
   return router;
 }
 
