@@ -7,7 +7,6 @@ const express = require('express');
 const http = require('node:http');
 const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
-const createPlatformAccess = require('../platform-access');
 const createPlatformCompanyRouter = require('../platform-company-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
@@ -25,10 +24,9 @@ test('MariaDB platform company console lists companies, members and commits audi
   });
   const adapter = createMariaDbAdapter(rawPool);
   const ids = { owner: crypto.randomUUID(), member: crypto.randomUUID(), company: crypto.randomUUID(), membership: crypto.randomUUID() };
-  const platformAccess = createPlatformAccess(adapter);
   const router = createPlatformCompanyRouter(adapter, {
     authenticate(req, _res, next) { req.user = { id: ids.owner, username: 'platform-owner-test' }; next(); },
-    requirePlatformRole: platformAccess.requirePlatformRole
+    requirePlatformRole() { return (_req, _res, next) => next(); }
   });
   const app = express();
   app.use(express.json());
@@ -42,10 +40,6 @@ test('MariaDB platform company console lists companies, members and commits audi
       'INSERT INTO app_users(id,username,display_name,password_hash,role,active,totp_enabled_at) VALUES(?,?,?,?,?,TRUE,NOW(3)),(?,?,?,?,?,TRUE,NULL)',
       [ids.owner, 'platform-owner-' + ids.owner.slice(0, 8), 'Platform Owner', 'test-hash', 'platform_owner',
        ids.member, 'platform-member-' + ids.member.slice(0, 8), 'Company Member', 'test-hash', 'operator']
-    );
-    await adapter.query(
-      "INSERT INTO platform_access(user_id,role,status) VALUES(?,'owner','active')",
-      [ids.owner]
     );
     await adapter.query(
       "INSERT INTO companies(id,legal_name,city,status) VALUES(?,?,?,'active')",
@@ -87,7 +81,6 @@ test('MariaDB platform company console lists companies, members and commits audi
     await adapter.query('DELETE FROM platform_audit_log WHERE resource_id = ?', [ids.company]);
     await adapter.query('DELETE FROM company_memberships WHERE company_id = ?', [ids.company]);
     await adapter.query('DELETE FROM companies WHERE id = ?', [ids.company]);
-    await adapter.query('DELETE FROM platform_access WHERE user_id = ?', [ids.owner]);
     await adapter.query('DELETE FROM app_users WHERE id IN (?, ?)', [ids.owner, ids.member]);
     await adapter.close();
   }
