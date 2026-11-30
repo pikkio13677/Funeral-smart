@@ -143,7 +143,7 @@ test('MariaDB public-intake routes against disposable database', { skip: !enable
         'SELECT city FROM inquiries WHERE id = ?',
         [insert.insertId]
       );
-      assert.equal(selected.rows[0].city, 'Bologna-transaction-commit');
+      assert.equal(selected.rows[0].city, 'Bologna-transaction-commit-' + testSuffix);
       return selected.rows[0].city;
     });
     assert.equal(committed, 'Bologna-transaction-commit-' + testSuffix);
