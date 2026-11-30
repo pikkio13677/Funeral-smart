@@ -27,12 +27,14 @@ function createMariaDbProviderPortalReadRouter(pool, options = {}) {
       businessName: req.provider.businessName,
       role: req.provider.role,
       permissions: {
-        viewInquiries: true, respondToInquiries: false,
-        manageInvitations: false, manageMembers: false,
-        manageMemberRoles: false, viewActivityLog: req.provider.role === 'provider_admin',
-        viewBusinessAnalytics: false
+        viewInquiries: true, respondToInquiries: true,
+        manageInvitations: options.capabilities?.manageInvitations === true,
+        manageMembers: options.capabilities?.manageMembers === true,
+        manageMemberRoles: options.capabilities?.manageMembers === true,
+        viewActivityLog: req.provider.role === 'provider_admin',
+        viewBusinessAnalytics: req.provider.role === 'provider_admin'
       },
-      status: 'verified', conversionStatus: 'read-only'
+      status: 'verified', conversionStatus: options.capabilities ? 'mariadb-staging' : 'read-only'
     } });
   });
 
