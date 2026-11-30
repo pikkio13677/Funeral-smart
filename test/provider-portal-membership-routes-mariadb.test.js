@@ -8,6 +8,7 @@ const PROVIDER='22222222-2222-4222-8222-222222222222';
 const ACCESS='33333333-3333-4333-8333-333333333333';
 const USER='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 async function withServer(pool,fn,role='provider_admin'){
+ pool.contextRole=role;
  const app=express(); app.use(express.json());
  app.use('/portal',createRouter({pool,authenticate(req,res,next){req.user={id:USER};req.provider={providerId:PROVIDER,role};next();}}));
  const server=http.createServer(app); await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -16,7 +17,7 @@ async function withServer(pool,fn,role='provider_admin'){
 function fakePool({adminCount=2,memberRole='provider_operator',memberStatus='active',missing=false}={}){
  const calls=[];
  return {dialect:'mariadb',calls,
-  async query(sql,args){calls.push({sql,args});if(/FROM provider_user_access access/.test(sql))return {rowCount:1,rows:[{providerId:PROVIDER,role:'provider_admin',businessName:'Impresa'}]};return {rowCount:0,rows:[]};},
+  async query(sql,args){calls.push({sql,args});if(/FROM provider_user_access access/.test(sql))return {rowCount:1,rows:[{providerId:PROVIDER,role:pool.contextRole||'provider_admin',businessName:'Impresa'}]};return {rowCount:0,rows:[]};},
   async transaction(work){return work({async query(sql,args){calls.push({sql,args});
    if(/FROM provider_user_access WHERE id/.test(sql))return missing?{rowCount:0,rows:[]}:{rowCount:1,rows:[{id:ACCESS,userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',role:memberRole,status:memberStatus}]};
    if(/COUNT\(\*\) AS adminCount/.test(sql))return {rowCount:1,rows:[{adminCount}]};
