@@ -5,10 +5,10 @@ const { createMariaDbAdapter } = require('./database-adapter-mariadb');
 /**
  * Small database boundary for incremental route migration.
  *
- * IMPORTANT: this module intentionally supports PostgreSQL only today.
- * It does not translate PostgreSQL SQL into MariaDB SQL. MariaDB support
- * must be implemented with explicit dialect-specific queries and tested
- * against a disposable MariaDB instance before it can be enabled.
+ * The factory exposes PostgreSQL and an explicit MariaDB adapter.
+ * It does not translate PostgreSQL SQL into MariaDB SQL: each migrated
+ * route must provide explicit dialect-specific statements and pass tests
+ * against a disposable MariaDB instance before runtime wiring is approved.
  */
 
 function createPostgresAdapter(pool) {
