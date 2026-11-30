@@ -20,7 +20,7 @@ This phase adds an isolated membership-management router. It is not mounted by t
 
 ## Verification
 
-The unit tests cover adapter rejection, operator denial, provider scoping, no-store responses, last-administrator protection, role changes, revocation, and audit writes. GitHub Actions run 46480195910 was observed starting for the branch; results must be checked before treating the phase as verified. No production database, Render service, Hestia configuration, merge, or deployment is involved.
+The unit tests cover adapter rejection, operator denial, provider scoping, no-store responses, last-administrator protection, role changes, revocation, and audit writes. The first CI attempts surfaced three test-fixture assumptions (provider context lookup ordering and role resolution). Those fixtures were corrected in subsequent commits; the latest run must pass both the unit suite and disposable MariaDB integration job before this phase is treated as verified. No production database, Render service, Hestia configuration, merge, or deployment is involved.
 
 ## Still incomplete
 
