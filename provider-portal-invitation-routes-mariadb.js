@@ -46,10 +46,18 @@ function createMariaDbProviderInvitationRouter({ pool, authenticate, sendInvitat
         if (!provider.rowCount) return { status: 404, error: 'Impresa verificata non trovata.' };
         businessName = provider.rows[0].businessName;
         const existing = await tx.query(
-          "SELECT access.id FROM provider_user_access access JOIN app_users account ON account.id = access.user_id WHERE access.provider_id = ? AND LOWER(account.email) = ? AND access.status = 'active' LIMIT 1",
+          'SELECT access.id, access.status FROM provider_user_access access JOIN app_users account ON account.id = access.user_id WHERE access.provider_id = ? AND LOWER(account.email) = ? LIMIT 1 FOR UPDATE',
           [providerId, email]
         );
-        if (existing.rowCount) return { status: 409, error: 'Questo indirizzo appartiene già a un utente attivo dell’impresa.' };
+        if (existing.rowCount) {
+          if (existing.rows[0].status === 'active') {
+            return { status: 409, error: 'Questo indirizzo appartiene già a un utente attivo dell’impresa.' };
+          }
+          // The schema intentionally keeps one membership row per provider/user.
+          // Do not issue an invitation that acceptance cannot fulfill after revocation
+          // or suspension; restoring access must be an explicit admin/support action.
+          return { status: 409, error: 'Questo account ha un accesso precedente revocato o sospeso. Contatta l’assistenza per verificare il ripristino.' };
+        }
         const pending = await tx.query(
           "SELECT id FROM provider_user_invitations WHERE provider_id = ? AND email = ? AND status = 'pending' AND expires_at > NOW(3) LIMIT 1",
           [providerId, email]
