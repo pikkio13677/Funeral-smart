@@ -5,6 +5,7 @@ const helmet = require('helmet');
 const cors = require('cors');
 const rateLimit = require('express-rate-limit');
 const { Pool } = require('pg');
+const { createMariaDbRuntime } = require('./mariadb-runtime');
 const { z } = require('zod');
 const emailNotifications = require('./email-notifications')();
 const stagingSubmissionGuard = require('./staging-submission-guard')();
@@ -19,7 +20,8 @@ assertTenantCutoverReady(process.env);
 
 const app = express();
 const port = Number(process.env.PORT || 10000);
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : undefined });
+const mariaRuntime = process.env.DATABASE_DRIVER === 'mariadb' ? createMariaDbRuntime({ env: process.env }) : null;
+const pool = mariaRuntime ? mariaRuntime.adapter : new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : undefined });
 
 app.disable('x-powered-by');
 // Render terminates TLS at its proxy; trust exactly one proxy hop for client IP rate limits.
@@ -55,7 +57,7 @@ const routeMounts = mountApiRouters({ app, pool, auth, emailNotifications, env: 
 const multiTenantEnabled = routeMounts.multiTenantEnabled;
 
 app.get('/api/health', async (_req, res) => {
-  try { await pool.query('SELECT 1'); res.json({ status: 'ok', service: 'funeral-smart-api', database: 'connected' }); }
+  try { await pool.query('SELECT 1'); res.json({ status: 'ok', service: 'funeral-smart-api', database: 'connected', driver: pool.dialect || 'postgres' }); }
   catch (_e) { res.status(503).json({ status: 'degraded', service: 'funeral-smart-api', database: 'unavailable' }); }
 });
 
@@ -166,8 +168,8 @@ async function startServer() {
 
 startServer().catch(async error => {
   console.error('AVVIO BLOCCATO:', error.message);
-  await pool.end();
+  if (mariaRuntime) await mariaRuntime.close(); else await pool.end();
   process.exitCode = 1;
 });
 
-process.on('SIGTERM', async () => { await pool.end(); process.exit(0); });
+process.on('SIGTERM', async () => { if (mariaRuntime) await mariaRuntime.close(); else await pool.end(); process.exit(0); });
