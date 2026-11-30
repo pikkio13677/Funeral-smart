@@ -119,6 +119,7 @@ test('PostgreSQL provider portal mount applies rate limiting and rejects a forei
   let authCalls = 0;
   const pool = {
     dialect: 'postgres',
+    async connect() { throw new Error('No database connection expected for a rejected Origin.'); },
     async query() {
       return { rowCount: 1, rows: [{
         providers: true,
