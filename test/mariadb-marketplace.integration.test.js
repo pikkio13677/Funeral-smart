@@ -26,7 +26,7 @@ test('MariaDB marketplace schema supports verified providers, price lists and si
   let createdInquiryId;
 
   try {
-    const [serviceRows] = await pool.query(
+    const serviceRows = await pool.query(
       "SELECT id FROM service_types WHERE code = 'burial' AND active = TRUE LIMIT 1"
     );
     assert.equal(serviceRows.length, 1);
