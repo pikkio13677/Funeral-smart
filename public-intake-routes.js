@@ -73,9 +73,9 @@ function createPublicIntakeRouter({ pool, database, emailNotifications, stagingS
         'inquiries',
         ['city', 'service_type', 'destination_country', 'budget_euro', 'notes', 'contact_email', 'contact_phone', 'privacy_consent', 'status'],
         [value.city, value.serviceType, value.destinationCountry || null, value.budgetEuro ?? null,
-          value.notes || null, value.contactEmail || null, value.contactPhone || null],
+          value.notes || null, value.contactEmail || null, value.contactPhone || null, true, 'received'],
         `INSERT INTO inquiries (city, service_type, destination_country, budget_euro, notes, contact_email, contact_phone, privacy_consent, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,'received') RETURNING id, created_at AS "createdAt"`
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, created_at AS "createdAt"`
       );
       await emailNotifications?.notifyInquiry?.({
         id: row.id,
@@ -106,9 +106,9 @@ function createPublicIntakeRouter({ pool, database, emailNotifications, stagingS
       const row = await insertPublicRecord(
         'provider_applications',
         ['business_name', 'vat_number', 'city', 'province', 'email', 'phone', 'website', 'status'],
-        [value.businessName, value.vatNumber, value.city, value.province, value.email, value.phone, value.website || null],
+        [value.businessName, value.vatNumber, value.city, value.province, value.email, value.phone, value.website || null, 'pending'],
         `INSERT INTO provider_applications (business_name, vat_number, city, province, email, phone, website, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id, created_at AS "createdAt"`
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at AS "createdAt"`
       );
       await emailNotifications?.notifyProviderApplication?.({
         id: row.id,
