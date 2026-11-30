@@ -8,6 +8,7 @@ const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createTenantCustomersCasesRouter = require('../tenant-customers-cases-routes');
 const createTenantStaffVehiclesRouter = require('../tenant-staff-vehicles-routes');
+const createTenantInventoryTasksRouter = require('../tenant-inventory-tasks-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -269,6 +270,58 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       tenant, params: { id: vehicleResponse.body.data.id }, body: { status: 'maintenance' }
     }, vehicleStatus, error => { throw error; });
     assert.equal(vehicleStatus.body.data.status, 'maintenance');
+
+    const inventoryTaskRouter = createTenantInventoryTasksRouter(adapter);
+    const itemResponse = mockResponse();
+    await routeHandler(inventoryTaskRouter, '/inventory', 'post')({
+      tenant,
+      body: { sku: 'TEST-SKU-01', name: 'Articolo test', category: 'Demo', quantity: 2, minQuantity: 1, unit: 'pz', unitCost: 10 }
+    }, itemResponse, error => { throw error; });
+    assert.equal(itemResponse.statusCode, 201);
+    assert.equal(Number(itemResponse.body.data.quantity), 2);
+
+    const movementResponse = mockResponse();
+    await routeHandler(inventoryTaskRouter, '/inventory/:id/movements', 'post')({
+      tenant,
+      params: { id: itemResponse.body.data.id },
+      body: { movementType: 'out', quantity: 1, reason: 'Test integrazione', caseId: caseResponse.body.data.id }
+    }, movementResponse, error => { throw error; });
+    assert.equal(movementResponse.statusCode, 201);
+    assert.equal(movementResponse.body.quantity, 1);
+
+    const insufficientMovement = mockResponse();
+    await routeHandler(inventoryTaskRouter, '/inventory/:id/movements', 'post')({
+      tenant,
+      params: { id: itemResponse.body.data.id },
+      body: { movementType: 'out', quantity: 2, reason: 'Test rollback' }
+    }, insufficientMovement, error => { throw error; });
+    assert.equal(insufficientMovement.statusCode, 409);
+
+    const movementList = mockResponse();
+    await routeHandler(inventoryTaskRouter, '/inventory/:id/movements', 'get')({
+      tenant, params: { id: itemResponse.body.data.id }
+    }, movementList, error => { throw error; });
+    assert.equal(movementList.body.data.length, 1);
+
+    const taskResponse = mockResponse();
+    await routeHandler(inventoryTaskRouter, '/tasks', 'post')({
+      tenant,
+      body: { title: 'Collaudo attività', caseId: caseResponse.body.data.id, priority: 'high' }
+    }, taskResponse, error => { throw error; });
+    assert.equal(taskResponse.statusCode, 201);
+    assert.equal(taskResponse.body.data.title, 'Collaudo attività');
+
+    const taskUpdate = mockResponse();
+    await routeHandler(inventoryTaskRouter, '/tasks/:id', 'patch')({
+      tenant,
+      params: { id: taskResponse.body.data.id },
+      body: { status: 'in_progress' }
+    }, taskUpdate, error => { throw error; });
+    assert.equal(taskUpdate.body.data.status, 'in_progress');
+
+    const taskList = mockResponse();
+    await routeHandler(inventoryTaskRouter, '/tasks', 'get')({ tenant }, taskList, error => { throw error; });
+    assert.ok(taskList.body.data.some(row => row.id === taskResponse.body.data.id));
 
   } finally {
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
