@@ -12,7 +12,8 @@ const MIGRATIONS = [
   { id: '002_tenant_customers_cases', file: '002_tenant_customers_cases.sql' },
   { id: '003_tenant_management', file: '003_tenant_management.sql' },
   { id: '004_identity_tenant_platform', file: '004_identity_tenant_platform.sql' },
-  { id: '005_marketplace', file: '005_marketplace.sql' }
+  { id: '005_marketplace', file: '005_marketplace.sql' },
+  { id: '006_provider_portal', file: '006_provider_portal.sql' }
 ];
 
 function splitSql(sql) {
