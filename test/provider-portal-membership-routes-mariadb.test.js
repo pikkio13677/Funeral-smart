@@ -16,7 +16,7 @@ async function withServer(pool,fn,role='provider_admin'){
 }
 function fakePool({adminCount=2,memberRole='provider_operator',memberStatus='active',missing=false}={}){
  const calls=[];
- return {dialect:'mariadb',calls,
+ const pool={dialect:'mariadb',calls,
   async query(sql,args){calls.push({sql,args});if(/FROM provider_user_access access/.test(sql))return {rowCount:1,rows:[{providerId:PROVIDER,role:pool.contextRole||'provider_admin',businessName:'Impresa'}]};return {rowCount:0,rows:[]};},
   async transaction(work){return work({async query(sql,args){calls.push({sql,args});
    if(/FROM provider_user_access WHERE id/.test(sql))return missing?{rowCount:0,rows:[]}:{rowCount:1,rows:[{id:ACCESS,userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',role:memberRole,status:memberStatus}]};
@@ -24,6 +24,7 @@ function fakePool({adminCount=2,memberRole='provider_operator',memberStatus='act
    return {rowCount:1,rows:[]};
   }});}
  };
+ return pool;
 }
 test('MariaDB membership router requires MariaDB transaction adapter',()=>assert.throws(()=>createRouter({pool:{dialect:'postgres',query(){},transaction(){}},authenticate(_q,_s,n){n();}}),/MariaDB adapter/));
 test('provider operators cannot list or modify memberships',async()=>{
