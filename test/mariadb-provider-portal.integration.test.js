@@ -1,0 +1,56 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const mariadb = require('mariadb');
+
+const urlValue = process.env.MARIADB_TEST_URL;
+
+test('MariaDB provider portal schema supports invitations, membership and scoped responses', { skip: !urlValue }, async () => {
+  const url = new URL(urlValue);
+  const database = decodeURIComponent(url.pathname.slice(1));
+  if (!['127.0.0.1','localhost','::1'].includes(url.hostname) || !database.endsWith('_test')) {
+    throw new Error('Safety stop: provider portal integration requires loopback and _test database.');
+  }
+  const pool = mariadb.createPool({
+    host:url.hostname, port:Number(url.port||3306), user:decodeURIComponent(url.username),
+    password:decodeURIComponent(url.password), database, connectionLimit:2
+  });
+  const userId=crypto.randomUUID(), providerId=crypto.randomUUID(), accessId=crypto.randomUUID();
+  const invitationId=crypto.randomUUID(), assignmentId=crypto.randomUUID(), responseId=crypto.randomUUID();
+  let inquiryId;
+  try {
+    await pool.query("INSERT INTO app_users(id,username,display_name,password_hash,role,email,email_verified_at) VALUES(?,?,?,'test-hash','operator',?,NOW(3))",
+      [userId,'provider-portal-'+userId.slice(0,8),'Provider Portal Test','provider-'+userId.slice(0,8)+'@example.invalid']);
+    await pool.query("INSERT INTO providers(id,business_name,vat_number,city,status,verification_date) VALUES(?,?,?,'Brescia','verified',NOW(3))",
+      [providerId,'Impresa Portale Test','PV'+providerId.slice(0,8)]);
+    await pool.query("INSERT INTO provider_user_access(id,provider_id,user_id,role,invited_by_user_id,status) VALUES(?,?,?,'provider_admin',?,'active')",
+      [accessId,providerId,userId,userId]);
+    await pool.query("INSERT INTO provider_user_invitations(id,provider_id,email,role,token_hash,invited_by_user_id,expires_at) VALUES(?,?,?,'provider_operator',?,?,DATE_ADD(NOW(3),INTERVAL 1 DAY))",
+      [invitationId,providerId,'collega-'+userId.slice(0,8)+'@example.invalid',crypto.createHash('sha256').update(invitationId).digest('hex'),userId]);
+    const ins=await pool.query("INSERT INTO inquiries(city,service_type,contact_email,privacy_consent,status) VALUES('Brescia','burial','family@example.invalid',TRUE,'assigned')");
+    inquiryId=Number(ins.insertId);
+    await pool.query("INSERT INTO inquiry_provider_assignments(id,inquiry_id,provider_id,assigned_by_user_id,status) VALUES(?,?,?,?,'active')",
+      [assignmentId,inquiryId,providerId,userId]);
+    await pool.query("INSERT INTO provider_inquiry_responses(id,assignment_id,provider_id,status,reason,responded_by_user_id) VALUES(?,?,?,'accepted','Verifica test integrazione portale',?)",
+      [responseId,assignmentId,providerId,userId]);
+    await pool.query("INSERT INTO provider_portal_audit_log(provider_id,user_id,assignment_id,action,reason) VALUES(?,?,?,'inquiry.accepted','Test portale imprese')");
+    const invitations=await pool.query('SELECT id,status FROM provider_user_invitations WHERE id=?',[invitationId]);
+    const responses=await pool.query('SELECT status FROM provider_inquiry_responses WHERE id=?',[responseId]);
+    assert.equal(invitations.length,1);
+    assert.equal(invitations[0].status,'pending');
+    assert.equal(responses[0].status,'accepted');
+  } finally {
+    if(inquiryId) {
+      await pool.query('DELETE FROM provider_portal_audit_log WHERE provider_id=?',[providerId]);
+      await pool.query('DELETE FROM provider_inquiry_responses WHERE assignment_id=?',[assignmentId]);
+      await pool.query('DELETE FROM inquiry_provider_assignments WHERE inquiry_id=?',[inquiryId]);
+      await pool.query('DELETE FROM inquiries WHERE id=?',[inquiryId]);
+    }
+    await pool.query('DELETE FROM provider_user_invitations WHERE id=?',[invitationId]);
+    await pool.query('DELETE FROM provider_user_access WHERE id=?',[accessId]);
+    await pool.query('DELETE FROM providers WHERE id=?',[providerId]);
+    await pool.query('DELETE FROM app_users WHERE id=?',[userId]);
+    await pool.end();
+  }
+});
