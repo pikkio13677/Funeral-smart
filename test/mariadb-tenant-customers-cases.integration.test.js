@@ -10,6 +10,7 @@ const createTenantCustomersCasesRouter = require('../tenant-customers-cases-rout
 const createTenantStaffVehiclesRouter = require('../tenant-staff-vehicles-routes');
 const createTenantInventoryTasksRouter = require('../tenant-inventory-tasks-routes');
 const createTenantDashboardRouter = require('../tenant-dashboard-routes');
+const createTenantInvoicesPaymentsRouter = require('../tenant-invoices-payments-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -332,6 +333,56 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     assert.equal(Number(dashboardResponse.body.data.vehicles.total), 1);
     assert.equal(Number(dashboardResponse.body.data.lowStock), 1);
     assert.equal(Number(dashboardResponse.body.data.openTasks), 1);
+
+    const invoiceRouter = createTenantInvoicesPaymentsRouter(adapter);
+    const invoiceResponse = mockResponse();
+    await routeHandler(invoiceRouter, '/invoices', 'post')({
+      tenant,
+      body: { invoiceNumber: 'ROUTE-INV-01', caseId: caseResponse.body.data.id, amount: 150 }
+    }, invoiceResponse, error => { throw error; });
+    assert.equal(invoiceResponse.statusCode, 201);
+    assert.equal(invoiceResponse.body.data.status, 'draft');
+
+    const crossTenantInvoice = mockResponse();
+    await routeHandler(invoiceRouter, '/invoices', 'post')({
+      tenant,
+      body: { invoiceNumber: 'ROUTE-INV-BAD', caseId: caseB, amount: 100 }
+    }, crossTenantInvoice, error => { throw error; });
+    assert.equal(crossTenantInvoice.statusCode, 400);
+
+    const issueResponse = mockResponse();
+    await routeHandler(invoiceRouter, '/invoices/:id/issue', 'patch')({
+      tenant, params: { id: invoiceResponse.body.data.id }
+    }, issueResponse, error => { throw error; });
+    assert.equal(issueResponse.body.data.status, 'issued');
+
+    const firstPayment = mockResponse();
+    await routeHandler(invoiceRouter, '/invoices/:id/payments', 'post')({
+      tenant,
+      params: { id: invoiceResponse.body.data.id },
+      body: { amount: 50, method: 'bank' }
+    }, firstPayment, error => { throw error; });
+    assert.equal(firstPayment.statusCode, 201);
+    assert.equal(firstPayment.body.invoiceStatus, 'partial');
+
+    const finalPayment = mockResponse();
+    await routeHandler(invoiceRouter, '/invoices/:id/payments', 'post')({
+      tenant,
+      params: { id: invoiceResponse.body.data.id },
+      body: { amount: 100, method: 'bank' }
+    }, finalPayment, error => { throw error; });
+    assert.equal(finalPayment.statusCode, 201);
+    assert.equal(finalPayment.body.invoiceStatus, 'paid');
+
+    const paymentList = mockResponse();
+    await routeHandler(invoiceRouter, '/invoices/:id/payments', 'get')({
+      tenant, params: { id: invoiceResponse.body.data.id }
+    }, paymentList, error => { throw error; });
+    assert.equal(paymentList.body.data.length, 2);
+
+    const invoiceList = mockResponse();
+    await routeHandler(invoiceRouter, '/invoices', 'get')({ tenant }, invoiceList, error => { throw error; });
+    assert.ok(invoiceList.body.data.some(row => row.invoiceNumber === 'ROUTE-INV-01'));
 
   } finally {
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
