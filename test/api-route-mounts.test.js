@@ -111,3 +111,52 @@ test('MariaDB staging mounts the platform console without enabling tenant cutove
   assert.ok(result.marketplaceRouter);
   assert.equal(mounts.some(x=>x.path==='/api/v1/provider-portal'),false);
 });
+
+
+test('PostgreSQL provider portal mount applies rate limiting and rejects a foreign Origin before invitation mutation routes', async () => {
+  const app = express();
+  let rateLimitCalls = 0;
+  let authCalls = 0;
+  const pool = {
+    dialect: 'postgres',
+    async query() {
+      return { rowCount: 1, rows: [{
+        providers: true,
+        provider_user_access: true,
+        provider_user_invitations: true,
+        provider_inquiry_responses: true,
+        provider_portal_audit_log: true,
+        inquiry_provider_assignments: true,
+        inquiries: true
+      }] };
+    }
+  };
+  const auth = {
+    router: express.Router(),
+    authenticate(req, _res, next) { authCalls++; req.user = { id: 'test-user', role: 'user' }; next(); }
+  };
+  const rateLimit = () => (_req, _res, next) => { rateLimitCalls++; next(); };
+  mountApiRouters({
+    app, pool, auth, rateLimit, emailNotifications: { async notifyProviderUserInvitation() {} },
+    env: {
+      ENABLE_MULTI_TENANT: 'false',
+      ENABLE_PROVIDER_PORTAL: 'true',
+      PUBLIC_APP_URL: 'https://portal.example.invalid'
+    }
+  });
+  const server = require('node:http').createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/v1/provider-portal/invitations/accept', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://attacker.example' },
+      body: JSON.stringify({ token: 'x'.repeat(48) })
+    });
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /Origine della richiesta non autorizzata/);
+    assert.equal(rateLimitCalls, 1);
+    assert.equal(authCalls, 1);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
