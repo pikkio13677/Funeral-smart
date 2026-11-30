@@ -10,7 +10,7 @@ const createProviderPortalRouter = require('../provider-portal-router-mariadb');
 
 const urlValue = process.env.MARIADB_TEST_URL;
 
-test('MariaDB provider portal schema supports invitations, membership and scoped responses', { skip: !urlValue }, async () => {
+test('MariaDB provider portal schema supports invitations, membership and scoped responses', { skip: !urlValue, timeout: 120000 }, async (t) => {
   const url = new URL(urlValue);
   const database = decodeURIComponent(url.pathname.slice(1));
   if (!['127.0.0.1','localhost','::1'].includes(url.hostname) || !database.endsWith('_test')) {
@@ -63,6 +63,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const baseUrl = 'http://127.0.0.1:' + server.address().port;
 
+    t.diagnostic('checkpoint: provider /me');
     const me = await fetch(baseUrl + '/portal/me');
     assert.equal(me.status, 200);
     const meBody = await me.json();
@@ -88,6 +89,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     assert.equal(analytics.status, 200);
     assert.equal((await analytics.json()).data.trend.length, 6);
 
+    t.diagnostic('checkpoint: duplicate response rejection');
     const duplicateResponse = await fetch(baseUrl + '/portal/inquiries/' + assignmentId + '/response', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -111,6 +113,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: 'accepted', reason: 'Risposta concorrente di collaudo' })
     };
+    t.diagnostic('checkpoint: concurrent inquiry responses start');
     const parallelResults = await Promise.all([
       fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', { ...parallelPayload, signal: AbortSignal.timeout(15000) }),
       fetch(baseUrl + '/portal/inquiries/' + concurrentAssignmentId + '/response', { ...parallelPayload, signal: AbortSignal.timeout(15000) })
@@ -123,6 +126,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     );
     assert.equal(parallelRows.length, 1);
 
+    t.diagnostic('checkpoint: invalid invitation acceptance');
     const invalidAcceptance = await fetch(baseUrl + '/portal/invitations/accept', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -138,12 +142,14 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
       headers: { 'content-type': 'application/json', 'x-test-invitee': 'yes' },
       body: JSON.stringify({ token: acceptanceToken })
     };
+    t.diagnostic('checkpoint: concurrent invitation acceptance start');
     const simultaneousAcceptances = await Promise.all([
       fetch(baseUrl + '/portal/invitations/accept', { ...acceptOptions, signal: AbortSignal.timeout(15000) }),
       fetch(baseUrl + '/portal/invitations/accept', { ...acceptOptions, signal: AbortSignal.timeout(15000) })
     ]);
     assert.deepEqual(simultaneousAcceptances.map(response => response.status).sort(), [201, 400]);
     await Promise.all(simultaneousAcceptances.map(response => response.arrayBuffer()));
+    t.diagnostic('checkpoint: concurrent invitation acceptance responses received');
     const acceptedInvite = await pool.query(
       'SELECT status, accepted_by_user_id AS acceptedByUserId FROM provider_user_invitations WHERE id=?',
       [acceptanceInvitationId]
@@ -165,6 +171,7 @@ test('MariaDB provider portal schema supports invitations, membership and scoped
     assert.equal(invitations[0].status,'pending');
     assert.equal(responses[0].status,'accepted');
   } finally {
+    t.diagnostic('checkpoint: integration cleanup begins');
     if (server) {
       server.closeAllConnections?.();
       await new Promise(resolve => server.close(resolve));
