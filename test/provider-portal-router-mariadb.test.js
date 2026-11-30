@@ -104,8 +104,9 @@ test('composed router keeps provider-operator administration blocked', async () 
     const me = await fetch(url + '/portal/me');
     assert.equal(me.status, 200);
     const permissions = (await me.json()).data.permissions;
-    assert.equal(permissions.manageInvitations, true);
-    assert.equal(permissions.manageMembers, true);
+    assert.equal(permissions.manageInvitations, false);
+    assert.equal(permissions.manageMembers, false);
+    assert.equal(permissions.manageMemberRoles, false);
     const members = await fetch(url + '/portal/members');
     assert.equal(members.status, 403);
     const invitations = await fetch(url + '/portal/invitations');
