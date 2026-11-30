@@ -4,6 +4,15 @@
  * Explicit MariaDB adapter for isolated conversion work.
  * This module is not wired into server.js or production startup.
  */
+function normalizeRow(row) {
+  return Object.fromEntries(Object.entries(row).map(([key, value]) => [
+    key,
+    typeof value === 'bigint'
+      ? (value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER) ? Number(value) : value.toString())
+      : value
+  ]));
+}
+
 function createMariaDbAdapter(pool) {
   if (!pool || typeof pool.query !== 'function' || typeof pool.getConnection !== 'function') {
     throw new TypeError('A MariaDB pool exposing query() and getConnection() is required.');
@@ -16,7 +25,7 @@ function createMariaDbAdapter(pool) {
       if (typeof sql !== 'string' || !sql.trim()) throw new TypeError('SQL query must be a non-empty string.');
       if (!Array.isArray(params)) throw new TypeError('SQL parameters must be an array.');
       const result = await pool.query(sql, params);
-      if (Array.isArray(result)) return Object.freeze({ rows: result, rowCount: result.length, insertId: null });
+      if (Array.isArray(result)) return Object.freeze({ rows: result.map(normalizeRow), rowCount: result.length, insertId: null });
       return Object.freeze({
         rows: [],
         rowCount: Number(result.affectedRows || 0),
