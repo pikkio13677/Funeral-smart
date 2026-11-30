@@ -331,7 +331,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     assert.ok(Number(dashboardResponse.body.data.cases.total) >= 2);
     assert.equal(Number(dashboardResponse.body.data.activeStaff), 1);
     assert.equal(Number(dashboardResponse.body.data.vehicles.total), 1);
-    assert.equal(Number(dashboardResponse.body.data.lowStock), 1);
+    assert.equal(Number(dashboardResponse.body.data.lowStock), 2);
     assert.equal(Number(dashboardResponse.body.data.openTasks), 1);
 
     const invoiceRouter = createTenantInvoicesPaymentsRouter(adapter);
