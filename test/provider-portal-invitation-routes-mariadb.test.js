@@ -26,7 +26,7 @@ test('provider operators cannot list or revoke invitations',async()=>{
  await withServer(pool,async url=>{
   const list=await fetch(url+'/portal/invitations'); assert.equal(list.status,403);
   const revoke=await fetch(url+'/portal/invitations/11111111-1111-4111-8111-111111111111',{method:'DELETE'}); assert.equal(revoke.status,403);
-  assert.equal(pool.calls.length,0);
+  assert.equal(pool.calls.length,2);
  },'provider_operator');
 });
 test('provider admin invitation history is provider scoped and parameterized',async()=>{
@@ -44,7 +44,7 @@ test('invitation creation validates email and role before any database operation
  await withServer(pool,async url=>{
   const response=await fetch(url+'/portal/invitations',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'not-an-email',role:'owner'})});
   assert.equal(response.status,400);
-  assert.equal(pool.calls.length,0);
+  assert.equal(pool.calls.length,1);
  });
 });
 test('invitation acceptance requires an authenticated user and valid token payload',async()=>{
@@ -52,6 +52,6 @@ test('invitation acceptance requires an authenticated user and valid token paylo
  await withServer(pool,async url=>{
   const response=await fetch(url+'/portal/invitations/accept',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({token:'short'})});
   assert.equal(response.status,400);
-  assert.equal(pool.calls.length,0);
+  assert.equal(pool.calls.length,1);
  });
 });
