@@ -27,7 +27,7 @@ function fakePool() {
     async query(sql, args) {
       calls.push({ sql, args });
       if (/activeMembers/.test(sql)) return { rowCount: 1, rows: [{
-        monthRequests: '4', monthAccepted: '2', monthRejected: '1',
+        currentMonth: '2026-11', monthRequests: '4', monthAccepted: '2', monthRejected: '1',
         averageResponseHours: '3.5', activeMembers: '2'
       }] };
       if (/requestCount/.test(sql)) return { rowCount: 2, rows: [{ month: '2026-10', requestCount: '3' }] };
