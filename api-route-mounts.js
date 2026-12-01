@@ -36,9 +36,55 @@ function mountApiRouters({ app, pool, auth, emailNotifications, env = process.en
 
   // Provider marketplace access is separately gated; it is never enabled by tenant cutover.
   let providerPortal = null;
-  if (env.ENABLE_PROVIDER_PORTAL === 'true' && pool.dialect === 'mariadb') {
-    // The provider portal routes are still PostgreSQL-specific; fail closed rather than mount them on MariaDB.
-    providerPortal = { enabled: false, reason: 'MariaDB provider portal routes are not yet converted.' };
+  if (pool.dialect === 'mariadb') {
+    const mariaPortalApproved =
+      env.ENABLE_PROVIDER_PORTAL === 'true' &&
+      env.ENABLE_MARIADB_PROVIDER_PORTAL_STAGING === 'true' &&
+      env.NODE_ENV !== 'production';
+    if (!mariaPortalApproved) {
+      providerPortal = {
+        enabled: false,
+        reason: 'MariaDB provider portal requires explicit non-production staging approval.'
+      };
+    } else {
+      const passThrough = (_req, _res, next) => next();
+      const providerApi = express.Router();
+      providerApi.use(auth.authenticate);
+      providerApi.use(async (_req, res, next) => {
+        try {
+          const requiredTables = [
+            'providers', 'provider_user_access', 'provider_user_invitations',
+            'provider_inquiry_responses', 'provider_portal_audit_log',
+            'inquiry_provider_assignments', 'inquiries'
+          ];
+          const schema = await pool.query(
+            'SELECT table_name AS tableName FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN (?,?,?,?,?,?,?)',
+            requiredTables
+          );
+          const available = new Set(schema.rows.map(row => String(row.tableName || row.TABLE_NAME || '').toLowerCase()));
+          if (requiredTables.some(name => !available.has(name))) {
+            return res.status(503).json({ error: 'Portale imprese non pronto: schema MariaDB richiesto non disponibile.' });
+          }
+          return next();
+        } catch (_error) {
+          return res.status(503).json({ error: 'Verifica disponibilità portale imprese non riuscita.' });
+        }
+      });
+      const providerSecurity = createProviderPortalSecurity(pool, env);
+      providerApi.use(providerSecurity.requireSameOrigin);
+      providerApi.use(providerSecurity.requireProviderAdminMfa);
+      const createMariaDbProviderPortalRouter = require('./provider-portal-router-mariadb');
+      providerApi.use(createMariaDbProviderPortalRouter({
+        pool,
+        authenticate: passThrough,
+        sendInvitationEmail: emailNotifications?.notifyProviderUserInvitation,
+        publicAppUrl: env.PUBLIC_APP_URL
+      }));
+      app.use('/api/v1/provider-portal', rateLimit({
+        windowMs: 15 * 60 * 1000, limit: 40, standardHeaders: 'draft-7', legacyHeaders: false
+      }), providerApi);
+      providerPortal = { enabled: true, dialect: 'mariadb', environment: 'staging' };
+    }
   } else if (env.ENABLE_PROVIDER_PORTAL === 'true') {
     const passThrough = (_req, _res, next) => next();
     const providerApi = express.Router();
