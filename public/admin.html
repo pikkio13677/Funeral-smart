@@ -148,9 +148,10 @@ async function renderSecurityModule(host){
   panel.append(activeText,note);
  } else {
   const start=document.createElement('button');start.className='btn gold';start.type='button';start.textContent='Configura Authenticator';
+  const feedback=document.createElement('div');feedback.className='msg hidden';feedback.setAttribute('role','status');
   const details=document.createElement('div');details.className='hidden';
   start.onclick=async()=>{
-   start.disabled=true;
+   start.disabled=true;start.textContent='Preparazione...';feedback.className='msg';feedback.textContent='Richiesta di configurazione in corso...';
    try{
     const result=await authRequest('/mfa/setup',{method:'POST',body:JSON.stringify({})});
     details.replaceChildren();
@@ -176,9 +177,9 @@ async function renderSecurityModule(host){
       showMessage('MFA attivata correttamente.',true);
     }catch(err){showMessage(err.message);}finally{verify.disabled=false;}};
     details.append(guide,label,secret,copy,uri,form);details.classList.remove('hidden');
-   }catch(err){showMessage(err.message);start.disabled=false;}
+   }catch(err){feedback.textContent='Configurazione non riuscita: '+err.message;feedback.className='msg';start.disabled=false;start.textContent='Riprova configurazione';}
   };
-  panel.append(start,details);
+  panel.append(start,feedback,details);
  }
  section.append(heading,intro,panel);host.append(section);
 }
