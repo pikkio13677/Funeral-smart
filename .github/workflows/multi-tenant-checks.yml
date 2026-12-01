@@ -15,6 +15,7 @@ on:
       - 'fix/**'
       - 'security/**'
       - 'integration/**'
+      - 'staging/**'
 
 permissions:
   contents: read
