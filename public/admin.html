@@ -82,6 +82,8 @@ async function authRequest(path,options={}){const r=await fetch(api+'/api/v1/aut
 function safe(v){return v===null||v===undefined?'':String(v);}
 function allowedTabs(){
  const r=effectiveRole();
+ // The platform owner manages platform access separately; the admin page is used only to enroll MFA.
+ if(r==='platform_owner')return ['security'];
  if(TENANT_API_ENABLED){
   if(r==='admin')return Object.keys(definitions).concat(['company','security','audit']);
   if(r==='manager')return ['cases','customers','staff','vehicles','inventory','tasks','invoices','security','audit'];
@@ -332,7 +334,7 @@ async function enterApp(){
  $('connection').classList.add('hidden');$('company-context').classList.add('hidden');$('app').classList.remove('hidden');
  $('tenant-toolbar').classList.toggle('hidden',!TENANT_API_ENABLED);
  if(TENANT_API_ENABLED)$('active-company-name').textContent=(currentUser.activeCompany?.legalName||'Azienda attiva')+' · '+(currentUser.activeCompany?.role||'');
- if(effectiveRole()==='admin'&&!currentUser.mfaEnabled)active='security';
+ if(['admin','platform_owner'].includes(effectiveRole())&&!currentUser.mfaEnabled)active='security';
  renderTabs();renderModule();
  if(['admin','manager'].includes(effectiveRole())&&(effectiveRole()!=='admin'||currentUser.mfaEnabled))await loadDashboard();
 }
