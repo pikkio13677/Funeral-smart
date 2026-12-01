@@ -70,7 +70,7 @@ const bilingualLabels={
 };
 function displayValue(value){const v=safe(value);return bilingualLabels[v]||v;}
 const TENANT_API_ENABLED = false; // Enable only after reviewed database backfill and API cutover.
-let active='cases',api=(window.FUNERAL_SMART_API_URL||'').trim().replace(/\\/+$/,''),currentUser=null;\n$('api').value=api;\nif(!api){$('api').placeholder='Configurare api-config.js per questo ambiente';}
+let active='cases',api=(window.FUNERAL_SMART_API_URL||'').trim().replace(/\/+$/,''),currentUser=null;\n$('api').value=api;\nif(!api){$('api').placeholder='Configurare api-config.js per questo ambiente';}
 function effectiveRole(){return TENANT_API_ENABLED?(currentUser?.activeCompany?.role||''):currentUser?.role||'';}
 function showMessage(t,ok=false){$('message').textContent=t;$('message').className='msg'+(ok?' ok':'');}
 function headers(){return {'Content-Type':'application/json'};}
