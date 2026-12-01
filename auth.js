@@ -101,8 +101,17 @@ function verifyTotp(secret, code) {
   return false;
 }
 function crossOriginCookieOptions(maxAge) {
-  const isProduction = process.env.NODE_ENV === 'production';
-  return { httpOnly: true, secure: isProduction, sameSite: isProduction ? 'none' : 'lax', path: '/', maxAge };
+  // Render serves the staging web and API on different HTTPS origins. Browsers
+  // treat their fetches as cross-site, so session/MFA cookies must be sent with
+  // SameSite=None; Secure even when NODE_ENV is not set to production.
+  const isHttpsDeployment = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  return {
+    httpOnly: true,
+    secure: isHttpsDeployment,
+    sameSite: isHttpsDeployment ? 'none' : 'lax',
+    path: '/',
+    maxAge
+  };
 }
 function challengeCookieOptions() {
   return crossOriginCookieOptions(5 * 60 * 1000);
