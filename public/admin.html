@@ -334,7 +334,8 @@ async function enterApp(){
  $('connection').classList.add('hidden');$('company-context').classList.add('hidden');$('app').classList.remove('hidden');
  $('tenant-toolbar').classList.toggle('hidden',!TENANT_API_ENABLED);
  if(TENANT_API_ENABLED)$('active-company-name').textContent=(currentUser.activeCompany?.legalName||'Azienda attiva')+' · '+(currentUser.activeCompany?.role||'');
- if(['admin','platform_owner'].includes(effectiveRole())&&!currentUser.mfaEnabled)active='security';
+ if(effectiveRole()==='admin'&&!currentUser.mfaEnabled)active='security';
+ if(effectiveRole()==='platform_owner'&&!currentUser.mfaEnabled)active='security';
  renderTabs();renderModule();
  if(['admin','manager'].includes(effectiveRole())&&(effectiveRole()!=='admin'||currentUser.mfaEnabled))await loadDashboard();
 }
