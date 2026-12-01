@@ -205,3 +205,46 @@ test('provider portal mount enforces provider-admin MFA after cookie authenticat
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('MariaDB provider portal remains fail-closed without both explicit staging gates', () => {
+  for (const env of [
+    { ENABLE_PROVIDER_PORTAL: 'true', NODE_ENV: 'test' },
+    { ENABLE_PROVIDER_PORTAL: 'true', ENABLE_MARIADB_PROVIDER_PORTAL_STAGING: 'true', NODE_ENV: 'production' },
+    { ENABLE_PROVIDER_PORTAL: 'true', ENABLE_MARIADB_PROVIDER_PORTAL_STAGING: 'false', NODE_ENV: 'test' }
+  ]) {
+    const mounts = [];
+    const app = { use(path, ...handlers) { mounts.push({ path, handlers }); } };
+    const pool = {
+      dialect: 'mariadb',
+      async query() { throw new Error('Schema must not be queried while the gate is closed.'); },
+      async transaction(work) { return work({ query: this.query }); }
+    };
+    const auth = { router: express.Router(), authenticate(_req,_res,next){next();}, authorize(_req,_res,next){next();} };
+    const result = mountApiRouters({
+      app, pool, auth, rateLimit:()=> (_req,_res,next)=>next(), emailNotifications:{},
+      env: { ENABLE_MULTI_TENANT:'false', PUBLIC_APP_URL:'https://example.invalid', ...env }
+    });
+    assert.equal(result.providerPortal.enabled, false);
+    assert.equal(mounts.some(item => item.path === '/api/v1/provider-portal'), false);
+  }
+});
+
+test('MariaDB provider portal mounts only with explicit non-production staging gates', () => {
+  const mounts = [];
+  const app = { use(path, ...handlers) { mounts.push({ path, handlers }); } };
+  const pool = {
+    dialect: 'mariadb',
+    async query() { return { rowCount: 7, rows: [] }; },
+    async transaction(work) { return work({ query: this.query }); }
+  };
+  const auth = { router: express.Router(), authenticate(_req,_res,next){next();}, authorize(_req,_res,next){next();} };
+  const result = mountApiRouters({
+    app, pool, auth, rateLimit:()=> (_req,_res,next)=>next(), emailNotifications:{},
+    env: {
+      NODE_ENV:'test', ENABLE_MULTI_TENANT:'false', ENABLE_PROVIDER_PORTAL:'true',
+      ENABLE_MARIADB_PROVIDER_PORTAL_STAGING:'true', PUBLIC_APP_URL:'https://example.invalid'
+    }
+  });
+  assert.deepEqual(result.providerPortal, { enabled:true, dialect:'mariadb', environment:'staging' });
+  assert.equal(mounts.filter(item => item.path === '/api/v1/provider-portal').length, 1);
+});
