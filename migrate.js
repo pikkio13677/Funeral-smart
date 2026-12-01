@@ -10,7 +10,9 @@ const migrations = [
   { id: '001_base_schema', file: 'schema.sql' },
   { id: '002_gestionale_v1', file: 'gestionale.sql' },
   { id: '003_user_accounts', file: 'users.sql' },
-  { id: '004_totp_mfa', file: 'mfa.sql' }
+  { id: '004_totp_mfa', file: 'mfa.sql' },
+  { id: '010_platform_access', file: 'migrations/010_platform_access.sql' },
+  { id: '011_platform_owner_bootstrap', file: 'migrations/011_platform_owner_bootstrap.sql' }
 ];
 
 async function runMigrations() {
