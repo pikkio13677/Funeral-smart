@@ -8,12 +8,11 @@ const express = require('express');
 const http = require('node:http');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createAuth = require('../auth');
-const createProviderPortalSecurity = require('../provider-portal-security');
-const createProviderPortalRouter = require('../provider-portal-router-mariadb');
+const mountApiRouters = require('../api-route-mounts');
 
 const urlValue = process.env.MARIADB_TEST_URL;
 
-test('MariaDB provider portal enforces cookie session, provider-admin MFA and same-origin mutations over HTTP', {
+test('mounted MariaDB provider portal enforces real cookie session, MFA, Origin and rate limit over HTTP', {
   skip: !urlValue,
   timeout: 30000
 }, async (t) => {
@@ -39,6 +38,7 @@ test('MariaDB provider portal enforces cookie session, provider-admin MFA and sa
   const sessionToken = crypto.randomBytes(32).toString('base64url');
   const tokenHash = crypto.createHash('sha256').update(sessionToken).digest('hex');
   let server;
+  let rateLimitCalls = 0;
 
   try {
     await pool.query(
@@ -59,10 +59,8 @@ test('MariaDB provider portal enforces cookie session, provider-admin MFA and sa
     );
 
     const auth = createAuth(pool);
-    const security = createProviderPortalSecurity(pool, { PUBLIC_APP_URL: 'https://funeralsmart.app' });
     const app = express();
     app.use(express.json());
-    // Parse only the session cookie needed by the real authentication middleware.
     app.use((req, _res, next) => {
       req.cookies = Object.fromEntries(String(req.headers.cookie || '').split(';').map(part => {
         const separator = part.indexOf('=');
@@ -71,17 +69,23 @@ test('MariaDB provider portal enforces cookie session, provider-admin MFA and sa
       }).filter(([key]) => key));
       next();
     });
-    const securedPortal = express.Router();
-    securedPortal.use(auth.authenticate);
-    securedPortal.use(security.requireSameOrigin);
-    securedPortal.use(security.requireProviderAdminMfa);
-    securedPortal.use(createProviderPortalRouter({
+    const rateLimit = () => (_req, _res, next) => { rateLimitCalls++; next(); };
+    const mounts = mountApiRouters({
+      app,
       pool,
-      authenticate(_req, _res, next) { next(); },
-      sendInvitationEmail: async () => {},
-      publicAppUrl: 'https://funeralsmart.app'
-    }));
-    app.use('/portal', securedPortal);
+      auth,
+      rateLimit,
+      emailNotifications: { async notifyProviderUserInvitation() {} },
+      env: {
+        NODE_ENV: 'test',
+        ENABLE_MULTI_TENANT: 'false',
+        ENABLE_PROVIDER_PORTAL: 'true',
+        ENABLE_MARIADB_PROVIDER_PORTAL_STAGING: 'true',
+        PUBLIC_APP_URL: 'https://funeralsmart.app'
+      }
+    });
+    assert.deepEqual(mounts.providerPortal, { enabled: true, dialect: 'mariadb', environment: 'staging' });
+
     app.use((error, _req, res, _next) => {
       t.diagnostic('Unexpected provider portal integration error: ' + error.message);
       res.status(500).json({ error: 'Integration test request failed.' });
@@ -92,17 +96,17 @@ test('MariaDB provider portal enforces cookie session, provider-admin MFA and sa
     const baseUrl = 'http://127.0.0.1:' + server.address().port;
     const cookie = 'fs_session=' + encodeURIComponent(sessionToken);
 
-    t.diagnostic('checkpoint: valid cookie session is authenticated, but provider admin without MFA is denied');
-    const withoutMfa = await fetch(baseUrl + '/portal/me', {
+    t.diagnostic('checkpoint: mounted router authenticates the real fs_session cookie and denies provider_admin without MFA');
+    const withoutMfa = await fetch(baseUrl + '/api/v1/provider-portal/me', {
       headers: { cookie, origin: 'https://funeralsmart.app' },
       signal: AbortSignal.timeout(10000)
     });
     assert.equal(withoutMfa.status, 403);
     assert.equal((await withoutMfa.json()).code, 'PROVIDER_ADMIN_MFA_REQUIRED');
 
-    t.diagnostic('checkpoint: enable MFA fixture and verify authenticated provider portal access');
+    t.diagnostic('checkpoint: enable MFA fixture and verify the actual mounted /me route');
     await pool.query('UPDATE app_users SET totp_enabled_at=NOW(3) WHERE id=?', [userId]);
-    const withMfa = await fetch(baseUrl + '/portal/me', {
+    const withMfa = await fetch(baseUrl + '/api/v1/provider-portal/me', {
       headers: { cookie, origin: 'https://funeralsmart.app' },
       signal: AbortSignal.timeout(10000)
     });
@@ -111,8 +115,8 @@ test('MariaDB provider portal enforces cookie session, provider-admin MFA and sa
     assert.equal(me.data.providerId, providerId);
     assert.equal(me.data.permissions.manageMembers, true);
 
-    t.diagnostic('checkpoint: same-origin guard rejects foreign and missing Origin on mutations');
-    const foreignOrigin = await fetch(baseUrl + '/portal/invitations/accept', {
+    t.diagnostic('checkpoint: mounted mutation rejects foreign and missing Origin');
+    const foreignOrigin = await fetch(baseUrl + '/api/v1/provider-portal/invitations/accept', {
       method: 'POST',
       headers: { cookie, 'content-type': 'application/json', origin: 'https://attacker.example' },
       body: JSON.stringify({ token: 'invalid-token-value-that-is-long-enough-1234567890' }),
@@ -120,7 +124,7 @@ test('MariaDB provider portal enforces cookie session, provider-admin MFA and sa
     });
     assert.equal(foreignOrigin.status, 403);
 
-    const missingOrigin = await fetch(baseUrl + '/portal/invitations/accept', {
+    const missingOrigin = await fetch(baseUrl + '/api/v1/provider-portal/invitations/accept', {
       method: 'POST',
       headers: { cookie, 'content-type': 'application/json' },
       body: JSON.stringify({ token: 'invalid-token-value-that-is-long-enough-1234567890' }),
@@ -128,14 +132,15 @@ test('MariaDB provider portal enforces cookie session, provider-admin MFA and sa
     });
     assert.equal(missingOrigin.status, 403);
 
-    const sameOrigin = await fetch(baseUrl + '/portal/invitations/accept', {
+    const sameOrigin = await fetch(baseUrl + '/api/v1/provider-portal/invitations/accept', {
       method: 'POST',
       headers: { cookie, 'content-type': 'application/json', origin: 'https://funeralsmart.app' },
       body: JSON.stringify({ token: 'invalid-token-value-that-is-long-enough-1234567890' }),
       signal: AbortSignal.timeout(10000)
     });
     assert.equal(sameOrigin.status, 400);
-    t.diagnostic('checkpoint: authenticated same-origin mutation passed security middleware and reached invitation validation');
+    assert.ok(rateLimitCalls >= 4, 'provider portal rate limiter must run for each request');
+    t.diagnostic('checkpoint: real mounted router, session, MFA, Origin and rate limiting passed');
   } finally {
     if (server) {
       server.closeAllConnections?.();
