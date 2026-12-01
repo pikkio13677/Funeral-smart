@@ -153,17 +153,19 @@ function mountApiRouters({ app, pool, auth, emailNotifications, env = process.en
   // This replaces, rather than supplements, the legacy global admin router.
   app.use('/api/v1/admin', tenantApi.router);
 
-  const platformAccess = createPlatformAccess(pool);
-  const platformRouter = createPlatformCompanyRouter(pool, {
-    authenticate: auth.authenticate,
-    requirePlatformRole: platformAccess.requirePlatformRole
-  });
-  app.use('/api/v1/platform', platformRouter);
-  const marketplaceRouter = createPlatformMarketplaceRouter(pool, {
-    authenticate: auth.authenticate,
-    requirePlatformRole: platformAccess.requirePlatformRole
-  });
-  app.use('/api/v1/platform', marketplaceRouter);
+  if (!platformRouter) {
+    const platformAccess = createPlatformAccess(pool);
+    platformRouter = createPlatformCompanyRouter(pool, {
+      authenticate: auth.authenticate,
+      requirePlatformRole: platformAccess.requirePlatformRole
+    });
+    app.use('/api/v1/platform', platformRouter);
+    marketplaceRouter = createPlatformMarketplaceRouter(pool, {
+      authenticate: auth.authenticate,
+      requirePlatformRole: platformAccess.requirePlatformRole
+    });
+    app.use('/api/v1/platform', marketplaceRouter);
+  }
 
   return { multiTenantEnabled: true, authRouter, tenantApi, platformRouter, marketplaceRouter, providerPortal };
 }
