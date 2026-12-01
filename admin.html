@@ -14,7 +14,7 @@
 <h2>Accesso personale protetto</h2>
 <p class="hint">Accedi con username e password personali. Al primo avvio crea l'amministratore con il token iniziale configurato su Render.</p>
 <div class="grid">
-<div class="field"><label for="api">URL API Render</label><input id="api" type="url" value="https://funeral-smart-api.onrender.com"></div>
+<div class="field"><label for="api">URL API Render</label><input id="api" type="url" value="" placeholder="URL API configurato per questo ambiente"></div>
 <div class="field"><label for="login-user">Username</label><input id="login-user" autocomplete="username"></div>
 <div class="field"><label for="login-password">Password</label><input id="login-password" type="password" autocomplete="current-password"></div>
 </div>
@@ -70,7 +70,7 @@ const bilingualLabels={
 };
 function displayValue(value){const v=safe(value);return bilingualLabels[v]||v;}
 const TENANT_API_ENABLED = false; // Enable only after reviewed database backfill and API cutover.
-let active='cases',api='https://funeral-smart-api.onrender.com',currentUser=null;
+let active='cases',api=(window.FUNERAL_SMART_API_URL||'').trim().replace(/\\/+$/,''),currentUser=null;\n$('api').value=api;\nif(!api){$('api').placeholder='Configurare api-config.js per questo ambiente';}
 function effectiveRole(){return TENANT_API_ENABLED?(currentUser?.activeCompany?.role||''):currentUser?.role||'';}
 function showMessage(t,ok=false){$('message').textContent=t;$('message').className='msg'+(ok?' ok':'');}
 function headers(){return {'Content-Type':'application/json'};}
