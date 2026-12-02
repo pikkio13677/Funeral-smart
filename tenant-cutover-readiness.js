@@ -110,9 +110,9 @@ async function assertTenantSchemaReady(pool) {
     'WHERE source_schema.nspname=\'public\' AND source_table.relname=required.table_name ' +
     'AND target_schema.nspname=\'public\' AND target_table.relname=required.referenced_table ' +
     'AND c.conname=required.name AND c.contype=\'f\' AND c.convalidated ' +
-    'AND ARRAY(SELECT source_column.attname FROM unnest(c.conkey) WITH ORDINALITY AS key(attnum, ord) ' +
+    'AND ARRAY(SELECT source_column.attname::text FROM unnest(c.conkey) WITH ORDINALITY AS key(attnum, ord) ' +
     'JOIN pg_attribute source_column ON source_column.attrelid=c.conrelid AND source_column.attnum=key.attnum ORDER BY key.ord) = string_to_array(required.local_columns, \',\') ' +
-    'AND ARRAY(SELECT target_column.attname FROM unnest(c.confkey) WITH ORDINALITY AS key(attnum, ord) ' +
+    'AND ARRAY(SELECT target_column.attname::text FROM unnest(c.confkey) WITH ORDINALITY AS key(attnum, ord) ' +
     'JOIN pg_attribute target_column ON target_column.attrelid=c.confrelid AND target_column.attnum=key.attnum ORDER BY key.ord) = string_to_array(required.referenced_columns, \',\'))',
     foreignKeyValues
   );
