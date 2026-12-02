@@ -75,6 +75,8 @@ test('tenant startup preflight accepts a complete, backfilled schema', async () 
   const foreignKeyCheck = pool.queries.find(sql => sql.includes('pg_constraint c') && sql.includes('required.referenced_table'));
   assert.ok(foreignKeyCheck.includes('c.conkey'));
   assert.ok(foreignKeyCheck.includes('c.confkey'));
+  assert.ok(foreignKeyCheck.includes('source_column.attname::text'));
+  assert.ok(foreignKeyCheck.includes('target_column.attname::text'));
   assert.ok(foreignKeyCheck.includes('source_table.relname=required.table_name'));
   assert.ok(foreignKeyCheck.includes('target_table.relname=required.referenced_table'));
   const uniqueCheck = pool.queries.find(sql => sql.includes('FROM (VALUES') && sql.includes('pg_index'));
