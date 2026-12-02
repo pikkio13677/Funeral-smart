@@ -4,6 +4,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MIGRATION_IDS,
+  REQUIRED_COLUMNS,
+  REQUIRED_NOT_NULL_COLUMNS,
+  REQUIRED_INDEXES,
+  REQUIRED_CONSTRAINTS,
   adoptAppliedMigrations
 } = require('../scripts/adopt-applied-provider-portal-migrations');
 
@@ -66,4 +70,13 @@ test('is idempotent when both migration IDs are already recorded', async () => {
   assert.deepEqual(result, { status: 'already_recorded', migrations: MIGRATION_IDS });
   assert.equal(client.calls.some(call => call.sql.includes('INSERT INTO public.schema_migrations')), false);
   assert.equal(client.calls.at(-1).sql, 'COMMIT');
+});
+
+test('preflight manifest covers every migrated table column and every index/constraint', () => {
+  assert.equal(REQUIRED_COLUMNS.length, 43);
+  assert.equal(REQUIRED_NOT_NULL_COLUMNS.length, 30);
+  assert.equal(REQUIRED_INDEXES.length, 12);
+  assert.equal(REQUIRED_CONSTRAINTS.length, 38);
+  assert.ok(REQUIRED_INDEXES.every(([table, name]) => table && name));
+  assert.ok(REQUIRED_CONSTRAINTS.every(([table, name, type]) => table && name && ['p', 'u', 'f', 'c'].includes(type)));
 });
