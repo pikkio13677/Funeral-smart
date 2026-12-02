@@ -547,6 +547,12 @@ async function main() {
     assert.equal(blockedGlobalUsers.status, 404,
       'Legacy global user administration must remain blocked in tenant mode');
 
+    await client.query('UPDATE app_users SET totp_enabled_at = NULL WHERE id = $1', [betaUser]);
+    const betaMfaDenied = await authenticatedFetch('/api/v1/admin/customers', betaToken);
+    assert.equal(betaMfaDenied.status, 403,
+      'An admin without enabled MFA must not reach tenant data routes');
+    await client.query('UPDATE app_users SET totp_enabled_at = NOW() WHERE id = $1', [betaUser]);
+
     await client.query("UPDATE company_memberships SET status = 'revoked' WHERE id = $1", [alfaMembership]);
     const mountedRevokedMembership = await authenticatedFetch('/api/v1/admin/customers', alfaToken);
     assert.equal(mountedRevokedMembership.status, 403,
@@ -574,7 +580,7 @@ async function main() {
       'PASS: Composite tenant foreign keys reject cross-company inventory and staff links.',
       'PASS: Composite tenant foreign keys reject cross-company invoice and payment links.',
       'PASS: Real authentication cookie, active membership and mounted tenant API preserve Alfa/Beta isolation.',
-      'PASS: Authenticated company switching, MFA-gated admin access, global-user blocking and membership revocation are enforced.'
+      'PASS: Authenticated company switching, admin MFA denial, global-user blocking and membership revocation are enforced.'
     ].join('\n') + '\n');
   } finally {
     if (alfaServer) await new Promise(resolve => alfaServer.server.close(resolve));
