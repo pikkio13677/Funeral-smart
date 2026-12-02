@@ -55,6 +55,19 @@ test('tenant startup preflight accepts a complete, backfilled schema', async () 
   const pool = readyPool();
   const result = await assertTenantSchemaReady(pool);
   assert.deepEqual(result, { ready: true, checkedTables: 9, checkedForeignKeys: 21, checkedUniqueIndexes: 4 });
+  assert.deepEqual(
+    assertTenantSchemaReady.REQUIRED_FOREIGN_KEYS.slice(13, 21).map(item => item.name),
+    [
+      'fk_funeral_cases_company_customer',
+      'fk_stock_movements_company_item',
+      'fk_stock_movements_company_case',
+      'fk_tasks_company_case',
+      'fk_tasks_company_staff',
+      'fk_invoices_company_case',
+      'fk_invoices_company_customer',
+      'fk_payments_company_invoice'
+    ]
+  );
   assert.ok(pool.queries.every(sql => !/^\s*(INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|BEGIN)\b/i.test(sql)));
   const roleCheck = pool.queries.find(sql => sql.includes("t.relname='app_users'"));
   assert.match(roleCheck, /c\.convalidated/);
