@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MIGRATION_IDS,
+  REQUIRED_TABLES,
   REQUIRED_COLUMNS,
   REQUIRED_NOT_NULL_COLUMNS,
   REQUIRED_INDEXES,
@@ -70,6 +71,11 @@ test('is idempotent when both migration IDs are already recorded', async () => {
   assert.deepEqual(result, { status: 'already_recorded', migrations: MIGRATION_IDS });
   assert.equal(client.calls.some(call => call.sql.includes('INSERT INTO public.schema_migrations')), false);
   assert.equal(client.calls.at(-1).sql, 'COMMIT');
+});
+
+test('preflight manifest excludes unrelated SaaS tenant tables from marketplace adoption', () => {
+  assert.equal(REQUIRED_TABLES.includes('companies'), false);
+  assert.equal(REQUIRED_TABLES.includes('company_memberships'), false);
 });
 
 test('preflight manifest covers every migrated table column and every index/constraint', () => {
