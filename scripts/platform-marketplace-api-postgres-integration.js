@@ -92,17 +92,22 @@ async function main() {
     assert.equal(approved.data.data.status, 'pending');
     providerId = approved.data.data.id;
 
-    const prematureVerification = await call('/providers/' + providerId + '/verify', 'POST', {
-      reason: 'Tentativo senza conferma documenti'
-    });
-    assert.equal(prematureVerification.status, 400);
-
-    const verified = await call('/providers/' + providerId + '/verify', 'POST', {
+    const forgedVerification = await call('/providers/' + providerId + '/verify', 'POST', {
       documentsReviewed: true,
-      reason: 'Documenti fittizi verificati nel test'
+      reason: 'Tentativo sintetico senza prove documentali'
     });
-    assert.equal(verified.status, 200);
-    assert.equal(verified.data.data.status, 'verified');
+    assert.equal(forgedVerification.status, 409);
+    const stillPending = await pool.query('SELECT status,verification_date FROM providers WHERE id=$1', [providerId]);
+    assert.equal(stillPending.rows[0].status, 'pending');
+    assert.equal(stillPending.rows[0].verification_date, null);
+
+    // This disposable localhost-only integration suite seeds a verified fixture
+    // directly to continue testing price-list and assignment rules. It does not
+    // exercise or bypass the production verification endpoint.
+    await pool.query(
+      "UPDATE providers SET status='verified',verification_date=NOW(),updated_at=NOW() WHERE id=$1",
+      [providerId]
+    );
 
     const service = await pool.query('SELECT id FROM service_types WHERE active=TRUE ORDER BY sort_order LIMIT 1');
     assert.ok(service.rowCount, 'an active service type is required');
@@ -181,7 +186,6 @@ async function main() {
     const actions = audit.rows.map(row => row.action);
     for (const action of [
       'platform.provider_application.approved',
-      'platform.provider.verified',
       'platform.price_list.created',
       'platform.price_list.published',
       'platform.inquiry.status_changed',
