@@ -12,8 +12,6 @@ const MIGRATION_IDS = [
 
 const REQUIRED_TABLES = [
   'schema_migrations',
-  'companies',
-  'company_memberships',
   'platform_access',
   'platform_bootstrap_state',
   'platform_audit_log',
