@@ -56,7 +56,7 @@ test('tenant startup preflight accepts a complete, backfilled schema', async () 
   const result = await assertTenantSchemaReady(pool);
   assert.deepEqual(result, { ready: true, checkedTables: 9, checkedForeignKeys: 21, checkedUniqueIndexes: 4 });
   assert.deepEqual(
-    assertTenantSchemaReady.REQUIRED_FOREIGN_KEYS.slice(13, 21).map(item => item.name),
+    assertTenantSchemaReady.REQUIRED_FOREIGN_KEYS.slice(11, 19).map(item => item.name),
     [
       'fk_funeral_cases_company_customer',
       'fk_stock_movements_company_item',
