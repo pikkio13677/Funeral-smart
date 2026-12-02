@@ -9,8 +9,10 @@ on:
       - "fix/**"
       - "security/**"
       - "integration/**"
+      - "staging/**"
   push:
     branches:
+      - 'test/**'
       - 'feat/**'
       - 'fix/**'
       - 'security/**'
