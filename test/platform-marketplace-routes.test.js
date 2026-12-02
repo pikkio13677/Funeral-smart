@@ -123,19 +123,24 @@ test('provider approval rejects duplicate VAT number without creating a provider
   });
 });
 
-test('provider verification requires explicit document review confirmation', async () => {
+test('provider verification fails closed even when the client claims documents were reviewed', async () => {
   let connected = false;
   const pool = {
     async query() { return { rowCount: 0, rows: [] }; },
-    async connect() { connected = true; throw new Error('must not connect'); }
+    async connect() { connected = true; throw new Error('verification must not reach the database'); }
   };
   await withServer(createRouter(pool, authOptions()), async base => {
     const response = await fetch(base + '/api/v1/platform/providers/' + PROVIDER_ID + '/verify', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ reason: 'Controllo documenti effettuato' })
+      body: JSON.stringify({
+        documentsReviewed: true,
+        reason: 'Conferma dichiarata dal client senza prove documentali'
+      })
     });
-    assert.equal(response.status, 400);
+    const body = await response.json();
+    assert.equal(response.status, 409);
+    assert.match(body.error, /caricamento sicuro/);
     assert.equal(connected, false);
   });
 });
