@@ -12,6 +12,11 @@ const MIGRATION_IDS = [
 
 const REQUIRED_TABLES = [
   'schema_migrations',
+  'companies',
+  'company_memberships',
+  'platform_access',
+  'platform_bootstrap_state',
+  'platform_audit_log',
   'app_users',
   'inquiries',
   'providers',
@@ -44,6 +49,8 @@ const REQUIRED_COLUMNS = [
 ];
 
 const REQUIRED_INDEXES = [
+  'idx_platform_audit_resource_created',
+  'idx_platform_audit_actor_created',
   'uq_inquiry_provider_assignments_one_active',
   'idx_inquiry_provider_assignments_history',
   'idx_inquiry_provider_assignments_provider',
@@ -195,7 +202,7 @@ async function main() {
   await client.connect();
   try {
     const result = await adoptAppliedMigrations(client);
-    process.stdout.write(JSON.stringify(result) + '\\n');
+    process.stdout.write(JSON.stringify(result) + '\n');
   } finally {
     await client.end();
   }
@@ -203,7 +210,7 @@ async function main() {
 
 if (require.main === module) {
   main().catch(error => {
-    process.stderr.write('ADOZIONE MIGRAZIONI BLOCCATA: ' + error.message + '\\n');
+    process.stderr.write('ADOZIONE MIGRAZIONI BLOCCATA: ' + error.message + '\n');
     process.exitCode = 1;
   });
 }
