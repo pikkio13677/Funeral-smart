@@ -49,6 +49,12 @@ function createProviderPortalInvitationRouter({ pool, authenticate, sendInvitati
 
     try {
       await client.query('BEGIN');
+      // Serialize invitations for the same provider/email pair. This prevents
+      // concurrent requests from both passing the pending-invitation check.
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [providerId + ':' + email]
+      );
       const provider = await client.query(
         "SELECT business_name AS name FROM providers WHERE id = $1 AND status = 'verified' FOR UPDATE",
         [providerId]

@@ -54,6 +54,7 @@ test('platform bootstrap invitation requires a platform administrator and valid 
   assert.equal(connected, false);
 });
 
+// Regressione: il lock provider/email serializza inviti concorrenti anche quando un invito pending è già scaduto ma non ancora marcato expired.
 test('invitation creation stores only a token hash and emails the raw token over HTTPS', async () => {
   const calls = [];
   let email;
@@ -95,6 +96,11 @@ test('invitation creation stores only a token hash and emails the raw token over
   const insert = client.calls.find(call => call.sql.includes('INSERT INTO provider_user_invitations'));
   assert.equal(insert.args[3], digest(raw));
   assert.equal(res.body.data.invitationId, 'invite-1');
+  const lockIndex = client.calls.findIndex(call => call.sql.includes('pg_advisory_xact_lock'));
+  const pendingIndex = client.calls.findIndex(call => call.sql.includes('FROM provider_user_invitations'));
+  assert.ok(lockIndex >= 0, 'invitation creation must acquire a provider/email transaction lock');
+  assert.deepEqual(client.calls[lockIndex].args, ['11111111-1111-4111-8111-111111111111:persona@example.com']);
+  assert.ok(lockIndex < pendingIndex, 'the lock must be acquired before checking pending invitations');
   assert.equal(client.calls.some(call => call.sql === 'COMMIT'), true);
 });
 
