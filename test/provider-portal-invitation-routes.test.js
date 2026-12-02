@@ -54,6 +54,7 @@ test('platform bootstrap invitation requires a platform administrator and valid 
   assert.equal(connected, false);
 });
 
+// Regressione: il lock provider/email serializza inviti concorrenti anche quando un invito pending è già scaduto ma non ancora marcato expired.
 test('invitation creation stores only a token hash and emails the raw token over HTTPS', async () => {
   const calls = [];
   let email;
