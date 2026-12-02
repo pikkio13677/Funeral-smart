@@ -79,6 +79,9 @@ CREATE INDEX IF NOT EXISTS idx_provider_portal_audit_provider_created
 -- esclusivamente da un invito verificato. Nessun collegamento automatico per email.
 -- Le API devono ricavare provider_id dal record provider_user_access attivo,
 -- mai da un parametro controllato dal browser.
+-- La creazione degli inviti deve inoltre serializzare la coppia provider/email
+-- con pg_advisory_xact_lock dentro la transazione: un indice parziale su status
+-- pending non gestirebbe correttamente gli inviti scaduti ma non ancora marcati expired.
 
 -- Difesa referenziale: una risposta o un evento audit non può attribuire
 -- un incarico all'ID di un'altra impresa. L'ID assegnazione è già PK;
