@@ -136,3 +136,12 @@ La PR #121 contiene ora un wiring MariaDB sperimentale in `server.js` e `run-sta
 - I test di regressione verificano account admin legacy senza grant, owner senza MFA e owner attivo con MFA per entrambi i dialetti.
 
 La CI della PR deve risultare verde prima di considerare conclusa questa correzione. Restano necessari il preflight MariaDB completo, i test browser/E2E, backup e restore, il collaudo Hestia, la revisione privacy/legal e una decisione architetturale esplicita. Nessun cutover, merge o deploy è autorizzato da questo aggiornamento.
+
+
+## Preflight MariaDB multi-tenant — implementato nel branch sperimentale
+
+È stato aggiunto `tenant-cutover-readiness-mariadb.js`, richiamato dal dispatcher comune quando il pool dichiara `dialect = 'mariadb'`. Il controllo è read-only e verifica: presenza delle tabelle e colonne richieste; motore InnoDB; `foreign_key_checks` e `check_constraint_checks` attivi; `company_id NOT NULL`; chiavi esterne composte con ordine e riferimenti corretti; indici univoci company-scoped; assenza di indici univoci globali legacy; righe prive di azienda; relazioni cross-company; vincolo ruolo `platform_owner`; singleton bootstrap; utenti attivi non assegnati.
+
+La nuova migrazione `007_tenant_cutover_constraints.sql` aggiunge i riferimenti `company_id -> companies.id` sulle nove tabelle tenant e sostituisce l'indice globale `vehicles.plate` con l'unicità `(company_id, plate)`. Il runner MariaDB applica la migrazione 007 dopo 001-006. Il test di integrazione del preflight è eseguito in CI su MariaDB 11.4 usa-e-getta, dopo le migrazioni.
+
+Questa implementazione resta sperimentale: fino alla CI finale verde e alla review del diff non considerare sbloccato alcun ambiente persistente. I guardrail `mariadb-runtime.js` continuano a impedire connessioni remote e database senza suffisso `_test`/`_staging`; non è un via libera per Hestia o produzione.
