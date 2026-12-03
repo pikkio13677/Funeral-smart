@@ -91,9 +91,9 @@ test('MariaDB provider dashboard returns zero counts when the provider has no as
   assert.equal(Number(body.data.counts.rejectedCount),0);
   assert.equal(Number(body.data.counts.activeCount),0);
   const summary=pool.calls.find(x=>/AS newCount/.test(x.sql));
-  assert.match(summary.sql,/COALESCE\\(SUM\\(CASE WHEN response\\.id IS NULL/);
-  assert.match(summary.sql,/COALESCE\\(SUM\\(CASE WHEN response\\.status = 'accepted'/);
-  assert.match(summary.sql,/COALESCE\\(SUM\\(CASE WHEN response\\.status = 'rejected'/);
+  assert.ok(summary.sql.includes('COALESCE(SUM(CASE WHEN response.id IS NULL'));
+  assert.ok(summary.sql.includes("COALESCE(SUM(CASE WHEN response.status = 'accepted'"));
+  assert.ok(summary.sql.includes("COALESCE(SUM(CASE WHEN response.status = 'rejected'"));
  });
 });
 test('MariaDB analytics endpoint returns provider-admin summary and six-month trend',async()=>{
