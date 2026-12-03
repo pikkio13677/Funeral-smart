@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createMariaDbRuntime } = require('../mariadb-runtime');
 const assertTenantSchemaReady = require('../tenant-cutover-readiness');
+const assertMariaDbTenantSchemaReady = require('../tenant-cutover-readiness-mariadb');
 
 test('MariaDB tenant preflight accepts the fully migrated disposable schema without writing data', {
   skip: !process.env.MARIADB_TEST_URL
@@ -29,6 +30,8 @@ test('MariaDB tenant preflight accepts the fully migrated disposable schema with
         return runtime.adapter.query(sql, params);
       }
     };
+    const indexRows = await runtime.adapter.query('SELECT TABLE_NAME AS tableName, INDEX_NAME AS indexName, NON_UNIQUE AS nonUnique, SEQ_IN_INDEX AS sequenceNumber, COLUMN_NAME AS columnName FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?,?,?,?) ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX', ['funeral_cases','vehicles','inventory_items','invoices']);
+    console.log('MariaDB tenant preflight index metadata:', JSON.stringify(indexRows.rows));
     const result = await assertTenantSchemaReady(readOnlyPool);
 
     assert.equal(result.ready, true);
@@ -47,7 +50,7 @@ test('MariaDB tenant preflight accepts the fully migrated disposable schema with
 test('MariaDB tenant preflight refuses a non-MariaDB pool before issuing SQL', async () => {
   let queried = false;
   await assert.rejects(
-    () => assertTenantSchemaReady({ dialect: 'postgres', async query() { queried = true; } }),
+    () => assertMariaDbTenantSchemaReady({ dialect: 'postgres', async query() { queried = true; } }),
     /MariaDB adapter is required/
   );
   assert.equal(queried, false);
