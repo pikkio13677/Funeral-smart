@@ -31,10 +31,10 @@ test('MariaDB migration 007 resumes safely after a simulated partial DDL interru
     // Simulate a crash after the legacy index was dropped and some foreign
     // keys were already installed, but before schema_migrations was updated.
     await runtime.adapter.query('DELETE FROM schema_migrations WHERE id = ?', ['007_tenant_cutover_constraints']);
-    await runtime.adapter.query('ALTER TABLE vehicles DROP INDEX uq_vehicles_company_plate');
     for (const table of TABLES.slice(3)) {
       await runtime.adapter.query(`ALTER TABLE ${table} DROP FOREIGN KEY fk_${table}_company_id`);
     }
+    await runtime.adapter.query('ALTER TABLE vehicles DROP INDEX uq_vehicles_company_plate');
   } finally {
     await runtime.close();
   }
