@@ -57,6 +57,9 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     acquireTimeout: 10000
   });
 
+  const companyA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const companyB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
   try {
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
       await pool.query('DELETE FROM ' + table).catch(error => {
@@ -64,8 +67,6 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       });
     }
 
-    const companyA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    const companyB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     await pool.query('INSERT INTO companies (id, legal_name) VALUES (?, ?), (?, ?)', [companyA, 'Impresa test A', companyB, 'Impresa test B']);
 
     const customerA = '11111111-1111-4111-8111-111111111111';
