@@ -27,3 +27,12 @@
 - Transaction and lock semantics, especially startup migration coordination.
 - JSON fields, dates, numeric precision, UUID handling and audit IP representation.
 - Password/MFA/session code and tenant isolation behavior.
+
+
+## Stato della PR sperimentale — 3 dicembre 2026
+
+Le osservazioni sopra descrivono la baseline PostgreSQL/staging e non fotografano più il wiring sperimentale presente nel branch #121. Il branch contiene un adapter MariaDB, migration runner e selezione del driver in `server.js`; tuttavia il runtime è ancora confinato a loopback e database `_test`/`_staging`. Il preflight tenant completo resta PostgreSQL-specifico e ora rifiuta esplicitamente MariaDB prima di eseguire query incompatibili. Pertanto il multi-tenant MariaDB non può avviarsi: il guardrail è intenzionale finché non sarà implementato e testato un preflight MariaDB equivalente.
+
+Il provisioning iniziale del portale imprese è stato inoltre corretto su entrambi i dialetti: richiede un grant `platform_access` attivo con ruolo `owner` e MFA, non il ruolo legacy `app_users.role`. La suite di regressione include casi negativi e positivi per PostgreSQL e MariaDB.
+
+Questa PR resta sperimentale e non autorizza cutover, deploy o connessioni Hestia. Prima di ogni decisione servono CI verde sul commit finale, preflight MariaDB completo, avvio HTTP end-to-end su DB usa-e-getta, test browser/staging, backup/restore verificato, revisione privacy/legal e scelta formale del runtime da supportare.
