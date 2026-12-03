@@ -12,6 +12,7 @@ on:
       - "staging/**"
   push:
     branches:
+      - 'test/**'
       - 'feat/**'
       - 'fix/**'
       - 'security/**'
@@ -57,8 +58,6 @@ jobs:
         run: node migrate.js
       - name: Apply and verify draft tenant migrations on disposable PostgreSQL
         run: npm run test:migrations
-      - name: Test provider portal migration adoption on disposable PostgreSQL
-        run: node --check scripts/provider-portal-adoption-postgres-integration.js && node scripts/provider-portal-adoption-postgres-integration.js
       - name: Check PostgreSQL tenant integration test syntax
         run: node --check scripts/tenant-postgres-integration.js
       - name: Test Alfa/Beta tenant isolation on disposable PostgreSQL

@@ -15,6 +15,8 @@ const createTenantInvoicesPaymentsRouter = require('../tenant-invoices-payments-
 const createTenantDashboardRouter = require('../tenant-dashboard-routes');
 const createTenantAuditRouter = require('../tenant-audit-routes');
 const createTenantCompanyAdminRouter = require('../tenant-company-admin-routes');
+const createAuth = require('../auth');
+const mountApiRouters = require('../api-route-mounts');
 
 async function listen(app) {
   const server = http.createServer(app);
@@ -40,6 +42,7 @@ async function main() {
   await client.connect();
   let alfaServer;
   let betaServer;
+  let authenticatedServer;
   await client.query('BEGIN');
   // Route transactions use savepoints on the fixture connection so the whole
   // Alfa/Beta integration scenario can still be rolled back at the end.
@@ -97,10 +100,10 @@ async function main() {
 
     // Create two independent identities and memberships for real session-context tests.
     const alfaUser = (await client.query(
-      "INSERT INTO app_users (username, display_name, password_hash, role) VALUES ('alfa_test_user', 'Alfa Test', 'test-only-hash', 'admin') RETURNING id"
+      "INSERT INTO app_users (username, display_name, password_hash, role, totp_enabled_at) VALUES ('alfa_test_user', 'Alfa Test', 'test-only-hash', 'admin', NOW()) RETURNING id"
     )).rows[0].id;
     const betaUser = (await client.query(
-      "INSERT INTO app_users (username, display_name, password_hash, role) VALUES ('beta_test_user', 'Beta Test', 'test-only-hash', 'admin') RETURNING id"
+      "INSERT INTO app_users (username, display_name, password_hash, role, totp_enabled_at) VALUES ('beta_test_user', 'Beta Test', 'test-only-hash', 'admin', NOW()) RETURNING id"
     )).rows[0].id;
     const alfaMembership = (await client.query(
       "INSERT INTO company_memberships (company_id, user_id, role) VALUES ($1, $2, 'admin') RETURNING id",
@@ -222,6 +225,12 @@ async function main() {
     await client.query(
       'INSERT INTO app_sessions (user_id, token_hash, expires_at, active_membership_id) VALUES ($1, $2, NOW() + INTERVAL \'1 hour\', $3)',
       [alfaUser, alfaTokenHash, alfaMembership]
+    );
+    const betaToken = 'beta-test-session-token-0123456789abcdef';
+    const betaTokenHash = crypto.createHash('sha256').update(betaToken).digest('hex');
+    await client.query(
+      'INSERT INTO app_sessions (user_id, token_hash, expires_at, active_membership_id) VALUES ($1, $2, NOW() + INTERVAL \'1 hour\', $3)',
+      [betaUser, betaTokenHash, betaMembership]
     );
     await expectDbFailure(
       'A session must not reference another user\'s membership',
@@ -440,6 +449,116 @@ async function main() {
     assert.equal(betaStatus.rows[0].status, 'open',
       'Denied cross-tenant update must leave Beta data unchanged');
 
+    // Exercise the real Express mount, authentication cookie lookup and tenant context together.
+    const authenticatedApp = express();
+    authenticatedApp.use(express.json());
+    authenticatedApp.use((req, _res, next) => {
+      const rawCookie = req.headers.cookie || '';
+      req.cookies = Object.fromEntries(rawCookie.split(';').map(part => {
+        const index = part.indexOf('=');
+        return index < 0 ? ['', ''] : [part.slice(0, index).trim(), decodeURIComponent(part.slice(index + 1).trim())];
+      }).filter(([key]) => key));
+      next();
+    });
+    const authenticatedAuth = createAuth(tenantPool);
+    const passThroughRateLimit = () => (_req, _res, next) => next();
+    const mountedRoutes = mountApiRouters({
+      app: authenticatedApp,
+      pool: tenantPool,
+      auth: authenticatedAuth,
+      emailNotifications: { async notifyCompanyInvitation() { return true; } },
+      env: {
+        ENABLE_MULTI_TENANT: 'true',
+        MULTI_TENANT_CUTOVER_APPROVED: 'true',
+        NODE_ENV: 'test',
+        PUBLIC_APP_URL: 'https://example.invalid'
+      },
+      rateLimit: passThroughRateLimit
+    });
+    assert.equal(mountedRoutes.multiTenantEnabled, true,
+      'The test must exercise the actual multi-tenant route-mount path');
+    authenticatedServer = await listen(authenticatedApp);
+    async function authenticatedFetch(path, token, options = {}) {
+      return fetch(authenticatedServer.baseUrl + path, {
+        ...options,
+        headers: { ...(options.headers || {}), cookie: 'fs_session=' + token }
+      });
+    }
+
+    const mountedAlfaCustomersResponse = await authenticatedFetch('/api/v1/admin/customers', alfaToken);
+    assert.equal(mountedAlfaCustomersResponse.status, 200,
+      'A valid Alfa session must pass authentication and establish tenant context');
+    const mountedAlfaCustomers = await mountedAlfaCustomersResponse.json();
+    assert.deepEqual(mountedAlfaCustomers.data.map(row => row.id), [alfaCustomer],
+      'The mounted API must expose only Alfa customers to Alfa');
+
+    const mountedBetaCustomersResponse = await authenticatedFetch('/api/v1/admin/customers', betaToken);
+    assert.equal(mountedBetaCustomersResponse.status, 200,
+      'A valid Beta session must pass authentication and establish tenant context');
+    const mountedBetaCustomers = await mountedBetaCustomersResponse.json();
+    assert.deepEqual(mountedBetaCustomers.data.map(row => row.id), [betaCustomer],
+      'The mounted API must expose only Beta customers to Beta');
+
+    const mountedAlfaCompaniesResponse = await authenticatedFetch('/api/v1/auth/companies', alfaToken);
+    assert.equal(mountedAlfaCompaniesResponse.status, 200);
+    const mountedAlfaCompanies = await mountedAlfaCompaniesResponse.json();
+    assert.deepEqual(mountedAlfaCompanies.data.map(row => row.id), [alfa],
+      'The authenticated company selector must list only memberships owned by Alfa user');
+
+    const deniedCompanySwitch = await authenticatedFetch('/api/v1/auth/active-company', alfaToken, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: beta })
+    });
+    assert.equal(deniedCompanySwitch.status, 403,
+      'An authenticated Alfa user must not select Beta without a Beta membership');
+
+    const allowedCompanySwitch = await authenticatedFetch('/api/v1/auth/active-company', alfaToken, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ companyId: alfa })
+    });
+    assert.equal(allowedCompanySwitch.status, 200,
+      'An authenticated Alfa user may select its own active company');
+
+    const mountedCrossTenantUpdate = await authenticatedFetch('/api/v1/admin/cases/' + betaCase + '/status', alfaToken, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'completed' })
+    });
+    assert.equal(mountedCrossTenantUpdate.status, 404,
+      'The fully mounted API must deny an Alfa update targeting a Beta case');
+
+    const mountedCrossTenantCreate = await authenticatedFetch('/api/v1/admin/cases', alfaToken, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        caseCode: 'IT-ALFA-MOUNTED-CROSS-TEST',
+        customerId: betaCustomer,
+        deceasedFirstName: 'Test',
+        deceasedLastName: 'Cross Tenant',
+        serviceType: 'burial'
+      })
+    });
+    assert.equal(mountedCrossTenantCreate.status, 400,
+      'The fully mounted API must deny an Alfa case linked to a Beta customer');
+
+    const blockedGlobalUsers = await authenticatedFetch('/api/v1/auth/users', alfaToken);
+    assert.equal(blockedGlobalUsers.status, 404,
+      'Legacy global user administration must remain blocked in tenant mode');
+
+    await client.query('UPDATE app_users SET totp_enabled_at = NULL WHERE id = $1', [betaUser]);
+    const betaMfaDenied = await authenticatedFetch('/api/v1/admin/customers', betaToken);
+    assert.equal(betaMfaDenied.status, 403,
+      'An admin without enabled MFA must not reach tenant data routes');
+    await client.query('UPDATE app_users SET totp_enabled_at = NOW() WHERE id = $1', [betaUser]);
+
+    await client.query("UPDATE company_memberships SET status = 'revoked' WHERE id = $1", [alfaMembership]);
+    const mountedRevokedMembership = await authenticatedFetch('/api/v1/admin/customers', alfaToken);
+    assert.equal(mountedRevokedMembership.status, 403,
+      'The mounted API must deny a session whose active membership has been revoked');
+    await client.query("UPDATE company_memberships SET status = 'active' WHERE id = $1", [alfaMembership]);
+
     process.stdout.write([
       'PASS: Alfa and Beta see only their own customers.',
       'PASS: Alfa and Beta see only their own cases.',
@@ -459,11 +578,14 @@ async function main() {
       'PASS: Cross-tenant stock movement and invoice payment lookups return no data.',
       'PASS: Composite tenant foreign keys reject cross-company customer and case links.',
       'PASS: Composite tenant foreign keys reject cross-company inventory and staff links.',
-      'PASS: Composite tenant foreign keys reject cross-company invoice and payment links.'
+      'PASS: Composite tenant foreign keys reject cross-company invoice and payment links.',
+      'PASS: Real authentication cookie, active membership and mounted tenant API preserve Alfa/Beta isolation.',
+      'PASS: Authenticated company switching, admin MFA denial, global-user blocking and membership revocation are enforced.'
     ].join('\n') + '\n');
   } finally {
     if (alfaServer) await new Promise(resolve => alfaServer.server.close(resolve));
     if (betaServer) await new Promise(resolve => betaServer.server.close(resolve));
+    if (authenticatedServer) await new Promise(resolve => authenticatedServer.server.close(resolve));
     await client.query('ROLLBACK');
     await client.end();
   }
