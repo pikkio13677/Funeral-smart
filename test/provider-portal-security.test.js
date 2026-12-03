@@ -32,6 +32,26 @@ test('provider portal safe methods do not require Origin header', () => {
   assert.equal(continued, true);
 });
 
+test('MariaDB provider_admin without MFA is denied; invitee without membership can accept invite', async () => {
+  let sql = '';
+  const pool = {
+    dialect: 'mariadb',
+    async query(statement) { sql = statement; return { rowCount: 1, rows: [{ role: 'provider_admin', mfaEnabled: 0 }] }; }
+  };
+  const security = createProviderPortalSecurity(pool);
+  const denied = response();
+  await security.requireProviderAdminMfa({ user: { id: 'admin-user' } }, denied, () => assert.fail('MFA must be required'));
+  assert.equal(denied.statusCode, 403);
+  assert.equal(denied.body.code, 'PROVIDER_ADMIN_MFA_REQUIRED');
+  assert.match(sql, /provider_user_access/);
+  const noMembershipPool = { dialect: 'mariadb', async query() { return { rowCount: 0, rows: [] }; } };
+  let continued = false;
+  await createProviderPortalSecurity(noMembershipPool).requireProviderAdminMfa(
+    { user: { id: 'new-invitee' } }, response(), () => { continued = true; }
+  );
+  assert.equal(continued, true);
+});
+
 test('provider_admin with MFA and ordinary operator pass the MFA gate', async () => {
   const pool = { dialect: 'postgres', async query() { return { rowCount: 1, rows: [{ role: 'provider_admin', mfaEnabled: true }] }; } };
   let continued = false;

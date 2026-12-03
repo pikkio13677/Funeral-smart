@@ -68,6 +68,9 @@ const RELATION_CHECKS = Object.freeze([
 ]);
 
 async function assertTenantSchemaReady(pool) {
+  if (pool?.dialect === 'mariadb') {
+    return require('./tenant-cutover-readiness-mariadb')(pool);
+  }
   if (!pool || typeof pool.query !== 'function') throw new TypeError('A PostgreSQL pool is required.');
 
   const tableResult = await pool.query(

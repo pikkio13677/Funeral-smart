@@ -28,14 +28,32 @@ const inquirySchema = z.object({
   message: 'Inserire almeno un recapito per poter essere ricontattati.'
 });
 
-/**
- * Public intake is platform-scoped, not company-scoped. It must remain
- * available when tenant APIs replace the legacy company-admin API.
- */
-function createPublicIntakeRouter({ pool, emailNotifications, stagingSubmissionGuard, submissionLimiter } = {}) {
-  if (!pool || typeof pool.query !== 'function') throw new TypeError('A PostgreSQL-compatible pool is required.');
+function createPublicIntakeRouter({ pool, database, emailNotifications, stagingSubmissionGuard, submissionLimiter } = {}) {
+  const db = database || pool;
+  const dialect = database?.dialect || 'postgres';
+  if (!db || typeof db.query !== 'function') throw new TypeError('A supported database adapter is required.');
+  if (!['postgres', 'mariadb'].includes(dialect)) throw new TypeError('Unsupported public-intake database dialect.');
   if (typeof stagingSubmissionGuard !== 'function' || typeof submissionLimiter !== 'function') {
     throw new TypeError('Staging and rate-limit middleware are required.');
+  }
+
+  async function insertPublicRecord(table, columns, values, postgresSql) {
+    if (dialect === 'postgres') {
+      const result = await db.query(postgresSql, values);
+      return result.rows[0];
+    }
+    const placeholders = values.map(() => '?').join(', ');
+    const insert = await db.query(
+      `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`,
+      values
+    );
+    if (!insert.insertId) throw new Error('MariaDB insert did not return an insert ID.');
+    const selected = await db.query(
+      `SELECT id, created_at AS createdAt FROM ${table} WHERE id = ? LIMIT 1`,
+      [insert.insertId]
+    );
+    if (!selected.rows[0]) throw new Error('Inserted MariaDB public-intake record could not be reloaded.');
+    return selected.rows[0];
   }
 
   const router = express.Router();
@@ -51,20 +69,22 @@ function createPublicIntakeRouter({ pool, emailNotifications, stagingSubmissionG
 
     const value = parsed.data;
     try {
-      const { rows } = await pool.query(
-        `INSERT INTO inquiries (city, service_type, destination_country, budget_euro, notes, contact_email, contact_phone, privacy_consent, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,TRUE,'received') RETURNING id, created_at AS "createdAt"`,
+      const row = await insertPublicRecord(
+        'inquiries',
+        ['city', 'service_type', 'destination_country', 'budget_euro', 'notes', 'contact_email', 'contact_phone', 'privacy_consent', 'status'],
         [value.city, value.serviceType, value.destinationCountry || null, value.budgetEuro ?? null,
-          value.notes || null, value.contactEmail || null, value.contactPhone || null]
+          value.notes || null, value.contactEmail || null, value.contactPhone || null, true, 'received'],
+        `INSERT INTO inquiries (city, service_type, destination_country, budget_euro, notes, contact_email, contact_phone, privacy_consent, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, created_at AS "createdAt"`
       );
       await emailNotifications?.notifyInquiry?.({
-        id: rows[0].id,
+        id: row.id,
         city: value.city,
         serviceType: value.serviceType,
         contactEmail: value.contactEmail
       });
       return res.status(201).json({
-        data: rows[0],
+        data: row,
         message: 'Richiesta ricevuta. Non è ancora stata inoltrata a un’impresa.'
       });
     } catch (error) {
@@ -83,24 +103,25 @@ function createPublicIntakeRouter({ pool, emailNotifications, stagingSubmissionG
 
     const value = parsed.data;
     try {
-      const { rows } = await pool.query(
+      const row = await insertPublicRecord(
+        'provider_applications',
+        ['business_name', 'vat_number', 'city', 'province', 'email', 'phone', 'website', 'status'],
+        [value.businessName, value.vatNumber, value.city, value.province, value.email, value.phone, value.website || null, 'pending'],
         `INSERT INTO provider_applications (business_name, vat_number, city, province, email, phone, website, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending') RETURNING id, created_at AS "createdAt"`,
-        [value.businessName, value.vatNumber, value.city, value.province, value.email,
-          value.phone, value.website || null]
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, created_at AS "createdAt"`
       );
       await emailNotifications?.notifyProviderApplication?.({
-        id: rows[0].id,
+        id: row.id,
         businessName: value.businessName,
         city: value.city,
         email: value.email
       });
       return res.status(201).json({
-        data: rows[0],
+        data: row,
         message: 'Candidatura ricevuta: l’impresa non è ancora pubblicata né verificata.'
       });
     } catch (error) {
-      if (error.code === '23505') {
+      if (error.code === '23505' || error.code === 'ER_DUP_ENTRY' || Number(error.errno) === 1062) {
         return res.status(409).json({ error: 'Partita IVA già presente in una candidatura.' });
       }
       return next(error);

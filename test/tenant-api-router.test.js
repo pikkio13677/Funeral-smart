@@ -13,7 +13,7 @@ function fakePool() {
 
 test('tenant API requires a real authentication middleware and PostgreSQL pool', () => {
   assert.throws(() => createTenantApi({ pool: fakePool() }), /authentication middleware/i);
-  assert.throws(() => createTenantApi({ authenticate: (_req, _res, next) => next() }), /PostgreSQL pool/i);
+  assert.throws(() => createTenantApi({ authenticate: (_req, _res, next) => next() }), /PostgreSQL or MariaDB pool/i);
 });
 
 test('company selection routes are exposed separately from tenant-protected data routes', () => {
@@ -68,4 +68,22 @@ test('invitation registration is exposed separately for a strict public auth mou
     .filter(layer => layer.route)
     .map(layer => layer.route.path);
   assert.deepEqual(paths, ['/invitation/register']);
+});
+
+
+test('tenant API can be composed with the MariaDB transaction adapter', () => {
+  const pool = {
+    dialect: 'mariadb',
+    async query() { return { rowCount: 0, rows: [] }; },
+    async transaction(work) {
+      return work({ async query() { return { rowCount: 0, rows: [] }; } });
+    }
+  };
+  const authenticate = (_req, _res, next) => next();
+  const api = createTenantApi({ pool, authenticate });
+  assert.deepEqual(
+    api.companyContextRouter.stack.filter(layer => layer.route).map(layer => layer.route.path),
+    ['/companies', '/active-company']
+  );
+  assert.ok(api.router.stack.some(layer => layer.handle.name === 'tenantContext'));
 });

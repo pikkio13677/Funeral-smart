@@ -65,7 +65,7 @@ test('selects only a membership verified for the current user and session', asyn
     },
     release() { calls.push({ released: true }); }
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => 'hashed-' + token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => 'hashed-' + token);
   const res = response();
   let nextError;
   await routeHandler(router, '/active-company', 'post')({
@@ -95,7 +95,7 @@ test('rolls back when the user is not a member of the requested company', async 
     },
     release() {}
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => token);
   const res = response();
   await routeHandler(router, '/active-company', 'post')({
     user: { id: 'user-3' },
@@ -114,14 +114,14 @@ test('uses the configured session cookie name when selecting a company', async (
     async query(sql, args) {
       if (sql === 'BEGIN' || sql === 'COMMIT') return { rowCount: null, rows: [] };
       if (/SELECT id/.test(sql)) { receivedArgs = args; return { rowCount: 1, rows: [{ id: 'session-custom' }] }; }
-      if (/SELECT m\\.id/.test(sql)) return { rowCount: 1, rows: [{ membershipId: 'member-custom', companyId: '44444444-4444-4444-8444-444444444444', role: 'admin', legalName: 'Impresa Custom' }] };
+      if (/SELECT m\.id/.test(sql)) return { rowCount: 1, rows: [{ membershipId: 'member-custom', companyId: '44444444-4444-4444-8444-444444444444', role: 'admin', legalName: 'Impresa Custom' }] };
       if (/UPDATE app_sessions/.test(sql)) return { rowCount: 1, rows: [] };
       throw new Error('Unexpected query: ' + sql);
     },
     release() {}
   };
   const router = createCompanyContextRouter(
-    { connect: async () => client },
+    { query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client },
     (_req, _res, next) => next(),
     token => 'custom-hash:' + token,
     'custom_session'
@@ -171,7 +171,7 @@ test('rejects an expired or unknown session before checking company membership',
     },
     release() {}
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => 'digest:' + token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => 'digest:' + token);
   const res = response();
   await routeHandler(router, '/active-company', 'post')({
     user: { id: 'user-2' }, cookies: { fs_session: 'q'.repeat(40) },
@@ -199,7 +199,7 @@ test('rejects selection when the company is inactive even if a membership row is
     },
     release() {}
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => token);
   const res = response();
   await routeHandler(router, '/active-company', 'post')({
     user: { id: 'user-3' }, cookies: { fs_session: 'r'.repeat(40) },
@@ -208,4 +208,86 @@ test('rejects selection when the company is inactive even if a membership row is
   assert.equal(res.statusCode, 403);
   assert.ok(calls.some(call => call.sql === 'ROLLBACK'));
   assert.equal(calls.some(call => /UPDATE app_sessions/.test(call.sql)), false);
+});
+
+
+test('MariaDB lists only active companies belonging to the authenticated user', async () => {
+  let received;
+  const router = createCompanyContextRouter({
+    dialect: 'mariadb',
+    query: async (sql, args) => {
+      assert.match(sql, /m\.status = 'active'/);
+      assert.match(sql, /c\.status = 'active'/);
+      assert.match(sql, /m\.user_id = \\?/);
+      received = args;
+      return { rowCount: 1, rows: [{ id: 'company-maria', legalName: 'Impresa Maria', membershipId: 'member-maria', role: 'admin' }] };
+    },
+    transaction: async work => work({ query: async () => ({ rowCount: 0, rows: [] }) })
+  }, (_req, _res, next) => next(), token => 'hash:' + token);
+
+  const res = response();
+  await routeHandler(router, '/companies', 'get')({ user: { id: 'user-maria' } }, res, error => { throw error; });
+  assert.deepEqual(received, ['user-maria']);
+  assert.equal(res.body.data[0].legalName, 'Impresa Maria');
+});
+
+test('MariaDB selects the active company inside a database transaction bound to the session user', async () => {
+  const calls = [];
+  const pool = {
+    dialect: 'mariadb',
+    async query() { assert.fail('active-company must use the transaction connection'); },
+    async transaction(work) {
+      return work({
+        async query(sql, args) {
+          calls.push({ sql, args });
+          if (/SELECT id FROM app_sessions/.test(sql)) return { rowCount: 1, rows: [{ id: 'session-maria' }] };
+          if (/SELECT m\.id AS membershipId/.test(sql)) return { rowCount: 1, rows: [{ membershipId: 'member-maria', companyId: '22222222-2222-4222-8222-222222222222', role: 'manager', legalName: 'Impresa Maria' }] };
+          if (/UPDATE app_sessions/.test(sql)) return { rowCount: 1, rows: [] };
+          throw new Error('Unexpected MariaDB query: ' + sql);
+        }
+      });
+    }
+  };
+  const router = createCompanyContextRouter(pool, (_req, _res, next) => next(), token => 'digest:' + token);
+  const res = response();
+  await routeHandler(router, '/active-company', 'post')({
+    user: { id: 'user-maria' },
+    cookies: { fs_session: 'm'.repeat(40) },
+    body: { companyId: '22222222-2222-4222-8222-222222222222' }
+  }, res, error => { throw error; });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.membershipId, 'member-maria');
+  assert.deepEqual(calls[0].args, ['digest:' + 'm'.repeat(40), 'user-maria']);
+  assert.deepEqual(calls[1].args, ['user-maria', '22222222-2222-4222-8222-222222222222']);
+  assert.deepEqual(calls[2].args, ['member-maria', 'session-maria']);
+});
+
+test('MariaDB refuses a company selection when the user has no active membership', async () => {
+  const calls = [];
+  const router = createCompanyContextRouter({
+    dialect: 'mariadb',
+    query: async () => ({ rowCount: 0, rows: [] }),
+    transaction: async work => work({
+      async query(sql) {
+        calls.push(sql);
+        if (/SELECT id FROM app_sessions/.test(sql)) return { rowCount: 1, rows: [{ id: 'session-maria' }] };
+        if (/SELECT m\.id AS membershipId/.test(sql)) return { rowCount: 0, rows: [] };
+        throw new Error('Session must not be updated for a non-member.');
+      }
+    })
+  }, (_req, _res, next) => next(), token => token);
+  const res = response();
+  await routeHandler(router, '/active-company', 'post')({
+    user: { id: 'user-maria' }, cookies: { fs_session: 'n'.repeat(40) },
+    body: { companyId: '33333333-3333-4333-8333-333333333333' }
+  }, res, error => { throw error; });
+  assert.equal(res.statusCode, 403);
+  assert.equal(calls.some(sql => /UPDATE app_sessions/.test(sql)), false);
+});
+
+test('MariaDB company context requires a transaction-capable adapter', () => {
+  assert.throws(() => createCompanyContextRouter({
+    dialect: 'mariadb', query: async () => ({ rows: [] })
+  }, (_req, _res, next) => next(), token => token), /transaction support/);
 });

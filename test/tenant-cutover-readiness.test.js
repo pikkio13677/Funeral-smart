@@ -129,3 +129,18 @@ test('tenant startup preflight blocks legacy global unique constraints', async (
     /legacy global unique constraints remain/
   );
 });
+
+
+test('tenant startup preflight dispatches MariaDB pools to the dialect-specific read-only schema check', async () => {
+  const queries = [];
+  const pool = {
+    dialect: 'mariadb',
+    async query(sql) { queries.push(sql); return { rows: [] }; }
+  };
+  await assert.rejects(
+    () => assertTenantSchemaReady(pool),
+    /MariaDB tables missing/
+  );
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /information_schema\.TABLES/);
+});
