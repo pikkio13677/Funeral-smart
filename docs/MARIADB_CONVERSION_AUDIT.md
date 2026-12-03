@@ -45,10 +45,17 @@ Il ramo include ora un preflight MariaDB read-only separato, selezionato dal dis
 Non rimuovere i guardrail runtime: loopback e database `_test`/`_staging` restano obbligatori. L'implementazione non autorizza cutover Hestia o produzione e deve ancora superare la CI aggiornata e la review tecnica.
 
 
-## Stato finale revisione #121 — 3 dicembre 2026
+## Stato revisione #121 — 3 dicembre 2026
 
-Il branch sperimentale include ora le route tenant MariaDB e il portale imprese convertito, con test d'integrazione su MariaDB 11.4 disposable. Sono stati corretti anche i contatori dashboard che restituivano NULL per imprese senza dati: le aggregazioni MariaDB ora restituiscono zero e la CI copre il caso vuoto.
+Commit verificato con CI completa: `b767d69f30c00ee5cc216248dca7235959ed2fc2`.
 
-Commit codice/test verificato: `893e64f761ae068c78c9480a2b45db3c673079d1`. I workflow MariaDB isolated integration, multi-tenant branch checks ed email notification tests sono tutti SUCCESS. Gli aggiornamenti documentali successivi sono in corso sullo stesso branch e richiederanno una nuova CI.
+Sul commit corrente risultano SUCCESS tutti i workflow:
+- MariaDB isolated integration: [run 47193536299](https://github.com/pikkio13677/Funeral-smart/actions/runs/47193536299)
+- Multi-tenant branch checks: [run 47193536418](https://github.com/pikkio13677/Funeral-smart/actions/runs/47193536418)
+- Email notification tests: [run 47193536378](https://github.com/pikkio13677/Funeral-smart/actions/runs/47193536378)
 
-Non sono ancora completati il collaudo browser su staging reale, il backup/restore su ambiente temporaneo, la revisione privacy/legal finale e la decisione formale sul cutover. Il runtime MariaDB continua a rifiutare host remoti e database diversi da `_test`/`_staging`. Nessun merge, deploy, Hestia o database persistente.
+La suite Node ha rilevato 347 test: 332 passati, 0 falliti e 15 saltati. La workflow MariaDB 11.4 usa-e-getta ha superato migrazioni ripetibili, recupero da DDL parziale, test portale/MFA/Origin, preflight read-only, avvio dell'API e health check, runtime/identity/auth, amministrazione tenant, inviti con email stub, marketplace/intake, isolamento customers/cases e round-trip backup/restore. Il test tenant esercita anche personale/mezzi, inventario/movimenti, attività, dashboard e fatture/pagamenti. Il backup/restore ha verificato 32 tabelle e una riga fixture ripristinata.
+
+La review del branch conferma che il contesto tenant, la selezione azienda e i router gestionali montati hanno percorsi MariaDB dedicati e test d'integrazione. Questi risultati sono limitati al database disposable della CI: non equivalgono a un collaudo browser E2E su staging persistente né a un'approvazione di cutover.
+
+Restano da completare il collaudo browser su staging reale, la revisione privacy/legal finale e la decisione formale sul runtime/cutover. Il runtime MariaDB continua a rifiutare host remoti e database diversi da `_test`/`_staging`. Nessun merge, deploy, modifica Render/Hestia o accesso in scrittura a database persistenti è stato effettuato.
