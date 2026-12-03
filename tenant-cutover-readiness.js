@@ -68,6 +68,9 @@ const RELATION_CHECKS = Object.freeze([
 ]);
 
 async function assertTenantSchemaReady(pool) {
+  if (pool?.dialect === 'mariadb') {
+    throw new Error('Tenant cutover blocked: MariaDB schema preflight is not implemented; multi-tenant MariaDB startup remains disabled.');
+  }
   if (!pool || typeof pool.query !== 'function') throw new TypeError('A PostgreSQL pool is required.');
 
   const tableResult = await pool.query(
