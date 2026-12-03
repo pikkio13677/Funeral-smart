@@ -91,6 +91,23 @@ async function assertMariaDbTenantSchemaReady(pool) {
     throw new Error('Tenant cutover blocked: MariaDB composite foreign keys missing or incomplete: ' + missingForeignKeys.map(item => item.name).join(', '));
   }
 
+  const orphanForeignKeys = [];
+  for (const required of REQUIRED_FOREIGN_KEYS) {
+    const join = required.localColumns.map((column, index) =>
+      'parent.' + required.referencedColumns[index] + ' = child.' + column
+    ).join(' AND ');
+    const localValuesPresent = required.localColumns.map(column => 'child.' + column + ' IS NOT NULL').join(' AND ');
+    const result = await pool.query(
+      'SELECT COUNT(*) AS count FROM ' + required.table + ' child LEFT JOIN ' +
+      required.referencedTable + ' parent ON ' + join + ' WHERE ' + localValuesPresent +
+      ' AND parent.' + required.referencedColumns[0] + ' IS NULL'
+    );
+    if (Number(result.rows[0]?.count || 0) !== 0) orphanForeignKeys.push(required.name);
+  }
+  if (orphanForeignKeys.length) {
+    throw new Error('Tenant cutover blocked: MariaDB orphaned references found for: ' + orphanForeignKeys.join(', '));
+  }
+
   const indexResult = await pool.query(
     'SELECT TABLE_NAME AS tableName, INDEX_NAME AS indexName, NON_UNIQUE AS nonUnique, SEQ_IN_INDEX AS sequenceNumber, COLUMN_NAME AS columnName FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX'
   );
@@ -159,6 +176,7 @@ async function assertMariaDbTenantSchemaReady(pool) {
     checkedTables: REQUIRED_SCHEMA_TABLES.length,
     checkedColumns: REQUIRED_COLUMNS.length,
     checkedForeignKeys: REQUIRED_FOREIGN_KEYS.length,
+    checkedReferences: REQUIRED_FOREIGN_KEYS.length,
     checkedUniqueIndexes: REQUIRED_UNIQUE_INDEXES.length,
     checkedTenantRows: TENANT_TABLES.length,
     checkedRelations: RELATION_CHECKS.length
