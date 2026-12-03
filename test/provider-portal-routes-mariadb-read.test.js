@@ -18,6 +18,7 @@ function fakePool(options={}){
   async query(sql,args){
    calls.push({sql,args});
    if(/FROM provider_user_access/.test(sql)) return {rowCount:1,rows:[{providerId:PROVIDER,role:'provider_admin',businessName:'Impresa test'}]};
+   if(/AS newCount/.test(sql)) return {rowCount:1,rows:[{newCount:0,acceptedCount:0,rejectedCount:0,activeCount:0}]};
    if(/LIMIT 1$/.test(sql.trim())) return {rowCount:1,rows:[{assignmentId:ASSIGNMENT,contactEmail:null,contactPhone:null}]};
    return {rowCount:1,rows:[{assignmentId:ASSIGNMENT}]};
   },
@@ -77,6 +78,22 @@ test('MariaDB provider response rejects duplicate responses and out-of-scope ass
  await server(missing,async url=>{
   const r=await fetch(url+'/portal/inquiries/'+ASSIGNMENT+'/response',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({status:'accepted',reason:'Contatto autorizzato dalla famiglia'})});
   assert.equal(r.status,404);
+ });
+});
+test('MariaDB provider dashboard returns zero counts when the provider has no assignments',async()=>{
+ const pool=fakePool();
+ await server(pool,async url=>{
+  const r=await fetch(url+'/portal/dashboard');
+  assert.equal(r.status,200);
+  const body=await r.json();
+  assert.equal(Number(body.data.counts.newCount),0);
+  assert.equal(Number(body.data.counts.acceptedCount),0);
+  assert.equal(Number(body.data.counts.rejectedCount),0);
+  assert.equal(Number(body.data.counts.activeCount),0);
+  const summary=pool.calls.find(x=>/AS newCount/.test(x.sql));
+  assert.match(summary.sql,/COALESCE\\(SUM\\(CASE WHEN response\\.id IS NULL/);
+  assert.match(summary.sql,/COALESCE\\(SUM\\(CASE WHEN response\\.status = 'accepted'/);
+  assert.match(summary.sql,/COALESCE\\(SUM\\(CASE WHEN response\\.status = 'rejected'/);
  });
 });
 test('MariaDB analytics endpoint returns provider-admin summary and six-month trend',async()=>{
