@@ -78,7 +78,7 @@ function createTenantAuditRouter(pool) {
              FROM audit_log a
              WHERE a.company_id = $1${cursorClause}
              ORDER BY a.created_at DESC, a.id DESC
-             LIMIT ${values.length}`,
+             LIMIT $${values.length}`,
         values
       );
       const hasMore = result.rows.length > parsed.data.limit;
