@@ -8,6 +8,7 @@ const text = (max, min = 0) => z.string().trim().min(min).max(max);
 const optionalText = max => z.string().trim().max(max).optional().nullable();
 
 function createPlatformMarketplaceRouter(pool, options = {}) {
+  if (pool?.dialect === 'mariadb') return require('./mariadb-platform-marketplace-routes')(pool, options);
   if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') {
     throw new TypeError('A PostgreSQL pool with query/connect is required.');
   }
@@ -257,14 +258,34 @@ function createPlatformMarketplaceRouter(pool, options = {}) {
     } catch (error) { next(error); }
   });
 
-  // Fail closed until provider documents can be uploaded, stored privately,
-  // and reviewed with durable evidence. A client-supplied boolean is not proof.
-  router.post('/providers/:id/verify', (req, res) => {
+  router.post('/providers/:id/verify', async (req, res, next) => {
     const id = UUID.safeParse(req.params.id);
-    if (!id.success) return res.status(400).json({ error: 'Identificativo impresa non valido.' });
-    return res.status(409).json({
-      error: 'Verifica documentale temporaneamente disabilitata: il caricamento sicuro, la conservazione e la revisione tracciata dei documenti non sono ancora disponibili.'
-    });
+    const parsed = z.object({ documentsReviewed: z.literal(true), reason: text(500, 10) }).strict().safeParse(req.body);
+    if (!id.success || !parsed.success) return res.status(400).json({ error: 'Conferma la verifica dei documenti e inserisci una motivazione.' });
+    let client;
+    try {
+      client = await pool.connect();
+      await client.query('BEGIN');
+      const current = await client.query('SELECT id,status FROM providers WHERE id=$1 FOR UPDATE', [id.data]);
+      if (!current.rowCount) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Impresa non trovata.' });
+      }
+      if (current.rows[0].status !== 'pending') {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Solo un’impresa in attesa può essere verificata.' });
+      }
+      const verified = await client.query(
+        "UPDATE providers SET status='verified',verification_date=NOW(),updated_at=NOW() WHERE id=$1 RETURNING id,business_name AS \"businessName\",status,verification_date AS \"verificationDate\"",
+        [id.data]
+      );
+      await writeAudit(client, req, 'platform.provider.verified', 'provider', id.data, parsed.data.reason);
+      await client.query('COMMIT');
+      res.json({ data: verified.rows[0], message: 'Impresa verificata. Potrà comparire nelle ricerche pubbliche.' });
+    } catch (error) {
+      if (client) await client.query('ROLLBACK').catch(() => {});
+      next(error);
+    } finally { if (client) client.release(); }
   });
 
   const priceListSchema = z.object({

@@ -2,7 +2,11 @@
 
 function createProviderContext(pool) {
   if (!pool || typeof pool.query !== 'function') {
-    throw new TypeError('A PostgreSQL-compatible pool is required.');
+    throw new TypeError('A PostgreSQL or MariaDB-compatible pool is required.');
+  }
+  const maria = pool.dialect === 'mariadb';
+  if (!maria && pool.dialect && pool.dialect !== 'postgres') {
+    throw new TypeError('Unsupported database dialect for provider context.');
   }
 
   return async function providerContext(req, res, next) {
@@ -11,19 +15,31 @@ function createProviderContext(pool) {
     }
 
     try {
-      // Resolve the provider exclusively from the authenticated user ID.
-      // Never accept providerId from a route parameter, header, cookie or body.
+      // Resolve provider scope only from the authenticated user; never from
+      // request-supplied provider IDs. MariaDB is supported here, but route
+      // dispatch remains separately gated until all portal handlers convert.
       const result = await pool.query(
-        `SELECT access.provider_id AS "providerId",
-                access.role,
-                provider.business_name AS "businessName"
-         FROM provider_user_access access
-         JOIN providers provider ON provider.id = access.provider_id
-         WHERE access.user_id = $1
-           AND access.status = 'active'
-           AND provider.status = 'verified'
-         ORDER BY access.created_at, access.id
-         LIMIT 2`,
+        maria
+          ? `SELECT access.provider_id AS providerId,
+                    access.role,
+                    provider.business_name AS businessName
+             FROM provider_user_access access
+             JOIN providers provider ON provider.id = access.provider_id
+             WHERE access.user_id = ?
+               AND access.status = 'active'
+               AND provider.status = 'verified'
+             ORDER BY access.created_at, access.id
+             LIMIT 2`
+          : `SELECT access.provider_id AS "providerId",
+                    access.role,
+                    provider.business_name AS "businessName"
+             FROM provider_user_access access
+             JOIN providers provider ON provider.id = access.provider_id
+             WHERE access.user_id = $1
+               AND access.status = 'active'
+               AND provider.status = 'verified'
+             ORDER BY access.created_at, access.id
+             LIMIT 2`,
         [req.user.id]
       );
 
@@ -31,8 +47,6 @@ function createProviderContext(pool) {
         return res.status(403).json({ error: 'Non hai un accesso attivo a un’impresa verificata.' });
       }
       if (result.rowCount > 1) {
-        // Multi-provider switching is intentionally not implicit. It needs a
-        // separately designed server-validated selection flow.
         return res.status(409).json({ error: 'Questo account è collegato a più imprese. Selezione impresa non ancora disponibile.' });
       }
 
