@@ -129,3 +129,17 @@ test('tenant startup preflight blocks legacy global unique constraints', async (
     /legacy global unique constraints remain/
   );
 });
+
+
+test('tenant startup preflight explicitly blocks MariaDB until a dialect-specific schema preflight exists', async () => {
+  let queried = false;
+  const pool = {
+    dialect: 'mariadb',
+    async query() { queried = true; throw new Error('MariaDB must be rejected before issuing PostgreSQL catalog SQL'); }
+  };
+  await assert.rejects(
+    () => assertTenantSchemaReady(pool),
+    /MariaDB schema preflight is not implemented/
+  );
+  assert.equal(queried, false);
+});
