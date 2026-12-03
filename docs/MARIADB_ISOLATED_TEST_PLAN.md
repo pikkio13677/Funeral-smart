@@ -35,3 +35,12 @@ Tutti i test MariaDB devono usare un servizio usa-e-getta dedicato alla CI o un 
 ## Stato
 
 Piano documentale soltanto. Non sono state aggiunte dipendenze MariaDB, non sono state modificate le migrazioni eseguibili, non sono state cambiate le configurazioni dei servizi e non è stato effettuato alcun deploy o accesso in scrittura a database.
+
+
+## Cutover preflight MariaDB (solo CI disposable)
+
+Dopo l'applicazione delle migrazioni 001-007, la CI esegue `test/mariadb-tenant-cutover-readiness.integration.test.js`. Il test richiama il dispatcher comune `tenant-cutover-readiness.js`, che seleziona il preflight MariaDB read-only. Il controllo verifica catalogo tabelle/colonne, InnoDB, variabili di enforcement FK/CHECK, `company_id NOT NULL`, FK composte, indici univoci company-scoped, assenza di indici globali legacy, righe senza azienda, relazioni cross-company, CHECK del ruolo `platform_owner`, bootstrap singleton e membership attive. Il test intercetta tutte le query e richiede che siano esclusivamente SELECT.
+
+La migrazione 007 aggiunge FK `company_id -> companies.id` a tutte le tabelle tenant e cambia l'unicità delle targhe da globale a `(company_id, plate)`. Il test di integrazione del modulo tenant inserisce inoltre due imprese fittizie e verifica che due aziende possano usare la stessa targa senza condividere dati.
+
+Il test viene eseguito esclusivamente contro il servizio MariaDB 11.4 usa-e-getta della GitHub Actions. I guardrail runtime impediscono connessioni remote e database non `_test`/`_staging`; non eseguire questo piano su Hestia o produzione.
