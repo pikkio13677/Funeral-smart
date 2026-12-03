@@ -86,3 +86,43 @@ test('ambiguous multiple provider memberships fail closed', async () => {
     assert.equal(response.status, 409);
   });
 });
+
+
+test('MariaDB provider context uses positional placeholders and authenticated-user scoping', async () => {
+  const calls = [];
+  const pool = {
+    dialect: 'mariadb',
+    async query(sql, args) {
+      calls.push({ sql, args });
+      return { rowCount: 1, rows: [{ providerId: PROVIDER_ID, role: 'provider_operator', businessName: 'Impresa MariaDB' }] };
+    }
+  };
+  await withServer(createProviderContext(pool), async base => {
+    const response = await fetch(base + '/portal?providerId=spoof', {
+      headers: { authorization: 'Bearer valid-test-user', 'x-provider-id': 'spoof' }
+    });
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.provider.providerId, PROVIDER_ID);
+    assert.equal(body.provider.businessName, 'Impresa MariaDB');
+    assert.deepEqual(calls[0].args, [USER_ID]);
+    assert.match(calls[0].sql, /access\.user_id = \?/);
+    assert.doesNotMatch(calls[0].sql, /\$1/);
+  });
+});
+
+test('MariaDB provider context rejects multiple active memberships', async () => {
+  const pool = {
+    dialect: 'mariadb',
+    async query() {
+      return { rowCount: 2, rows: [
+        { providerId: PROVIDER_ID, role: 'provider_admin', businessName: 'Alfa' },
+        { providerId: '33333333-3333-4333-8333-333333333333', role: 'provider_operator', businessName: 'Beta' }
+      ] };
+    }
+  };
+  await withServer(createProviderContext(pool), async base => {
+    const response = await fetch(base + '/portal', { headers: { authorization: 'Bearer valid-test-user' } });
+    assert.equal(response.status, 409);
+  });
+});

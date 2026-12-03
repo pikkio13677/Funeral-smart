@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { randomUUID } = require('node:crypto');
 const crypto = require('node:crypto');
 const { promisify } = require('node:util');
 const { z } = require('zod');
@@ -121,11 +122,17 @@ function cookieOptions() {
 }
 
 module.exports = function createAuth(pool) {
+  if (!pool || typeof pool.query !== 'function') throw new TypeError('A PostgreSQL or MariaDB database adapter is required.');
+  const maria = pool.dialect === 'mariadb';
+  if (!maria && pool.dialect && pool.dialect !== 'postgres') throw new TypeError('Unsupported database dialect for authentication.');
+  if (maria && typeof pool.transaction !== 'function') throw new TypeError('MariaDB authentication requires transactional adapter support.');
   const router = express.Router();
 
   async function audit(user, req, action, resource = null, resourceId = null) {
     await pool.query(
-      'INSERT INTO audit_log(user_id, username, action, resource, resource_id, ip_address) VALUES($1,$2,$3,$4,$5,$6)',
+      maria
+        ? 'INSERT INTO audit_log(user_id, username, action, resource, resource_id, ip_address) VALUES(?,?,?,?,?,?)'
+        : 'INSERT INTO audit_log(user_id, username, action, resource, resource_id, ip_address) VALUES($1,$2,$3,$4,$5,$6)',
       [user?.id || null, user?.username || null, action, resource, resourceId, req.ip || null]
     );
   }
@@ -135,22 +142,26 @@ module.exports = function createAuth(pool) {
       const token = req.cookies?.[SESSION_COOKIE] || null;
       if (token) {
         const found = await pool.query(
-          `SELECT u.id,u.username,u.display_name AS "displayName",u.role,u.active,(u.totp_enabled_at IS NOT NULL) AS "mfaEnabled"
-           FROM app_sessions s JOIN app_users u ON u.id=s.user_id
-           WHERE s.token_hash=$1 AND s.expires_at>NOW() AND u.active=TRUE`,
+          maria
+            ? `SELECT u.id,u.username,u.display_name AS displayName,u.role,u.active,(u.totp_enabled_at IS NOT NULL) AS mfaEnabled
+               FROM app_sessions s JOIN app_users u ON u.id=s.user_id
+               WHERE s.token_hash=? AND s.expires_at>NOW(3) AND u.active=TRUE`
+            : `SELECT u.id,u.username,u.display_name AS "displayName",u.role,u.active,(u.totp_enabled_at IS NOT NULL) AS "mfaEnabled"
+               FROM app_sessions s JOIN app_users u ON u.id=s.user_id
+               WHERE s.token_hash=$1 AND s.expires_at>NOW() AND u.active=TRUE`,
           [tokenHash(token)]
         );
         if (found.rowCount) {
           req.user = found.rows[0];
           if (['admin', 'platform_owner'].includes(req.user.role) && !req.user.mfaEnabled && !['/mfa/setup','/mfa/enable','/me','/logout'].includes(req.path)) return res.status(403).json({ error: 'Per proteggere l’account amministratore, configura prima la verifica in due passaggi.' });
-          await pool.query('UPDATE app_sessions SET last_seen_at=NOW() WHERE token_hash=$1', [tokenHash(token)]);
+          await pool.query(maria ? 'UPDATE app_sessions SET last_seen_at=NOW(3) WHERE token_hash=?' : 'UPDATE app_sessions SET last_seen_at=NOW() WHERE token_hash=$1', [tokenHash(token)]);
           return next();
         }
       }
 
       // Compatibilità temporanea: la chiave condivisa resta valida solo finché
       // non viene creato il primo account nominativo. Poi viene disabilitata.
-      const count = await pool.query('SELECT COUNT(*)::int AS total FROM app_users');
+      const count = await pool.query(maria ? 'SELECT COUNT(*) AS total FROM app_users' : 'SELECT COUNT(*)::int AS total FROM app_users');
       if (count.rows[0].total === 0) {
         const supplied = req.get('x-admin-key');
         const expected = process.env.ADMIN_API_KEY;
@@ -196,6 +207,55 @@ module.exports = function createAuth(pool) {
     if (!process.env.BOOTSTRAP_ADMIN_TOKEN || !safeEqual(parsed.data.token, process.env.BOOTSTRAP_ADMIN_TOKEN)) {
       return res.status(403).json({ error: 'Token iniziale non valido.' });
     }
+    if (maria) {
+      try {
+        const outcome = await pool.transaction(async tx => {
+          // Lock the singleton state row; unlike PostgreSQL table locks this is
+          // portable to InnoDB and serializes concurrent bootstrap attempts.
+          const state = await tx.query(
+            'SELECT consumed_at FROM platform_bootstrap_state WHERE singleton = 1 FOR UPDATE'
+          );
+          if (!state.rowCount || state.rows[0].consumed_at) {
+            return { status: 409, body: { error: 'Bootstrap proprietario già utilizzato. Accesso iniziale disabilitato.' } };
+          }
+          const existingOwner = await tx.query(
+            "SELECT 1 FROM platform_access WHERE role = 'owner' AND status = 'active' LIMIT 1"
+          );
+          if (existingOwner.rowCount) {
+            return { status: 409, body: { error: 'Esiste già un proprietario attivo della piattaforma.' } };
+          }
+          const id = randomUUID();
+          const username = parsed.data.username.toLowerCase();
+          const passwordHash = await hashPassword(parsed.data.password);
+          await tx.query(
+            "INSERT INTO app_users(id,username,display_name,password_hash,role) VALUES(?,?,?,?, 'platform_owner')",
+            [id, username, parsed.data.displayName, passwordHash]
+          );
+          await tx.query(
+            "INSERT INTO platform_access(user_id,role,status) VALUES(?,'owner','active')",
+            [id]
+          );
+          await tx.query(
+            'UPDATE platform_bootstrap_state SET consumed_at = NOW(3), consumed_by = ? WHERE singleton = 1',
+            [id]
+          );
+          await tx.query(
+            'INSERT INTO audit_log(user_id, username, action, resource, resource_id, ip_address) VALUES(?,?,?,?,?,?)',
+            [id, username, 'platform.owner.bootstrap.created', 'platform_access', id, req.ip || null]
+          );
+          const created = await tx.query(
+            'SELECT id, username, display_name AS displayName, role FROM app_users WHERE id = ?',
+            [id]
+          );
+          return { status: 201, body: { data: created.rows[0], message: 'Proprietario della piattaforma creato. Accedi e attiva subito la verifica in due passaggi.' } };
+        });
+        return res.status(outcome.status).json(outcome.body);
+      } catch (e) {
+        if (e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Username già utilizzato oppure proprietario già presente.' });
+        return next(e);
+      }
+    }
+
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -250,13 +310,15 @@ module.exports = function createAuth(pool) {
     if (!challenge) return res.status(401).json({ error: 'Verifica scaduta. Ripeti il login.' });
     try {
       const found = await pool.query(
-        'SELECT c.user_id,c.attempts,u.username,u.display_name AS "displayName",u.role,u.totp_secret_enc,u.recovery_codes_hashes FROM app_mfa_challenges c JOIN app_users u ON u.id=c.user_id WHERE c.token_hash=$1 AND c.expires_at>NOW() AND u.active=TRUE',
+        maria
+          ? 'SELECT c.user_id,c.attempts,u.username,u.display_name AS displayName,u.role,u.totp_secret_enc,u.recovery_codes_hashes FROM app_mfa_challenges c JOIN app_users u ON u.id=c.user_id WHERE c.token_hash=? AND c.expires_at>NOW(3) AND u.active=TRUE'
+          : 'SELECT c.user_id,c.attempts,u.username,u.display_name AS "displayName",u.role,u.totp_secret_enc,u.recovery_codes_hashes FROM app_mfa_challenges c JOIN app_users u ON u.id=c.user_id WHERE c.token_hash=$1 AND c.expires_at>NOW() AND u.active=TRUE',
         [tokenHash(challenge)]
       );
       if (!found.rowCount) return res.status(401).json({ error: 'Verifica scaduta. Ripeti il login.' });
       const row = found.rows[0];
       if (row.attempts >= 5) {
-        await pool.query('DELETE FROM app_mfa_challenges WHERE token_hash=$1', [tokenHash(challenge)]);
+        await pool.query(maria ? 'DELETE FROM app_mfa_challenges WHERE token_hash=?' : 'DELETE FROM app_mfa_challenges WHERE token_hash=$1', [tokenHash(challenge)]);
         return res.status(429).json({ error: 'Troppi tentativi. Ripeti il login.' });
       }
       let valid = false;
@@ -265,17 +327,32 @@ module.exports = function createAuth(pool) {
       if (!valid) {
         const candidate = parsed.data.code.replace(/\s/g, '').toUpperCase();
         const candidateHash = tokenHash(candidate);
-        if ((row.recovery_codes_hashes || []).includes(candidateHash)) { valid = true; usedRecoveryHash = candidateHash; }
+        const recoveryHashes = maria
+          ? (Array.isArray(row.recovery_codes_hashes) ? row.recovery_codes_hashes : JSON.parse(row.recovery_codes_hashes || '[]'))
+          : (row.recovery_codes_hashes || []);
+        if (recoveryHashes.includes(candidateHash)) { valid = true; usedRecoveryHash = candidateHash; }
       }
       if (!valid) {
-        await pool.query('UPDATE app_mfa_challenges SET attempts=attempts+1 WHERE token_hash=$1', [tokenHash(challenge)]);
+        await pool.query(maria ? 'UPDATE app_mfa_challenges SET attempts=attempts+1 WHERE token_hash=?' : 'UPDATE app_mfa_challenges SET attempts=attempts+1 WHERE token_hash=$1', [tokenHash(challenge)]);
         return res.status(401).json({ error: 'Codice non valido. Riprova.' });
       }
-      if (usedRecoveryHash) await pool.query('UPDATE app_users SET recovery_codes_hashes=array_remove(recovery_codes_hashes,$1) WHERE id=$2', [usedRecoveryHash, row.user_id]);
-      await pool.query('DELETE FROM app_mfa_challenges WHERE token_hash=$1', [tokenHash(challenge)]);
+      if (usedRecoveryHash) {
+        if (maria) {
+          const hashes = (Array.isArray(row.recovery_codes_hashes) ? row.recovery_codes_hashes : JSON.parse(row.recovery_codes_hashes || '[]')).filter(value => value !== usedRecoveryHash);
+          await pool.query('UPDATE app_users SET recovery_codes_hashes=? WHERE id=?', [JSON.stringify(hashes), row.user_id]);
+        } else {
+          await pool.query('UPDATE app_users SET recovery_codes_hashes=array_remove(recovery_codes_hashes,$1) WHERE id=$2', [usedRecoveryHash, row.user_id]);
+        }
+      }
+      await pool.query(maria ? 'DELETE FROM app_mfa_challenges WHERE token_hash=?' : 'DELETE FROM app_mfa_challenges WHERE token_hash=$1', [tokenHash(challenge)]);
       const session = crypto.randomBytes(32).toString('base64url');
-      await pool.query('INSERT INTO app_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3 || \' days\')::interval)', [row.user_id, tokenHash(session), String(SESSION_DAYS)]);
-      await pool.query('UPDATE app_users SET last_login_at=NOW() WHERE id=$1', [row.user_id]);
+      await pool.query(
+        maria
+          ? 'INSERT INTO app_sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,DATE_ADD(NOW(3), INTERVAL 8 DAY))'
+          : 'INSERT INTO app_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3 || \' days\')::interval)',
+        maria ? [randomUUID(), row.user_id, tokenHash(session)] : [row.user_id, tokenHash(session), String(SESSION_DAYS)]
+      );
+      await pool.query(maria ? 'UPDATE app_users SET last_login_at=NOW(3) WHERE id=?' : 'UPDATE app_users SET last_login_at=NOW() WHERE id=$1', [row.user_id]);
       await audit({ id: row.user_id, username: row.username }, req, usedRecoveryHash ? 'auth.login.recovery' : 'auth.login.mfa');
       res.clearCookie('fs_mfa_challenge', challengeCookieOptions());
       res.cookie(SESSION_COOKIE, session, cookieOptions());
@@ -289,7 +366,7 @@ module.exports = function createAuth(pool) {
     try {
       encryptionKey();
       const secret = base32Encode(crypto.randomBytes(20));
-      await pool.query('UPDATE app_users SET totp_pending_secret_enc=$1 WHERE id=$2', [encryptTotpSecret(secret), req.user.id]);
+      await pool.query(maria ? 'UPDATE app_users SET totp_pending_secret_enc=? WHERE id=?' : 'UPDATE app_users SET totp_pending_secret_enc=$1 WHERE id=$2', [encryptTotpSecret(secret), req.user.id]);
       const label = encodeURIComponent('FUNERAL SMART:' + req.user.username);
       const issuer = encodeURIComponent('FUNERAL SMART');
       const otpauthUrl = 'otpauth://totp/' + label + '?secret=' + secret + '&issuer=' + issuer + '&algorithm=SHA1&digits=6&period=30';
@@ -302,17 +379,17 @@ module.exports = function createAuth(pool) {
     const parsed = z.object({ code: z.string().trim().regex(/^\d{6}$/) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Inserisci il codice a 6 cifre mostrato da Authenticator.' });
     try {
-      const found = await pool.query('SELECT totp_pending_secret_enc FROM app_users WHERE id=$1', [req.user.id]);
+      const found = await pool.query(maria ? 'SELECT totp_pending_secret_enc FROM app_users WHERE id=?' : 'SELECT totp_pending_secret_enc FROM app_users WHERE id=$1', [req.user.id]);
       if (!found.rowCount || !found.rows[0].totp_pending_secret_enc) return res.status(409).json({ error: 'Avvia prima la configurazione MFA.' });
       const secret = decryptTotpSecret(found.rows[0].totp_pending_secret_enc);
       if (!verifyTotp(secret, parsed.data.code)) return res.status(400).json({ error: 'Codice non corretto. Controlla l’orario del telefono e riprova.' });
       const recoveryCodes = Array.from({ length: 10 }, () => crypto.randomBytes(5).toString('hex').toUpperCase());
       const hashes = recoveryCodes.map(code => tokenHash(code));
-      await pool.query('UPDATE app_users SET totp_secret_enc=totp_pending_secret_enc,totp_pending_secret_enc=NULL,totp_enabled_at=NOW(),recovery_codes_hashes=$1,updated_at=NOW() WHERE id=$2', [hashes, req.user.id]);
+      await pool.query(maria ? 'UPDATE app_users SET totp_secret_enc=totp_pending_secret_enc,totp_pending_secret_enc=NULL,totp_enabled_at=NOW(3),recovery_codes_hashes=?,updated_at=NOW(3) WHERE id=?' : 'UPDATE app_users SET totp_secret_enc=totp_pending_secret_enc,totp_pending_secret_enc=NULL,totp_enabled_at=NOW(),recovery_codes_hashes=$1,updated_at=NOW() WHERE id=$2', [maria ? JSON.stringify(hashes) : hashes, req.user.id]);
       // Enabling MFA must invalidate every session, including the session used
       // for setup. Otherwise a pre-MFA session could enter platform routes merely
       // because the account now has totp_enabled_at set.
-      await pool.query('DELETE FROM app_sessions WHERE user_id=$1', [req.user.id]);
+      await pool.query(maria ? 'DELETE FROM app_sessions WHERE user_id=?' : 'DELETE FROM app_sessions WHERE user_id=$1', [req.user.id]);
       await audit(req.user, req, 'auth.mfa.enabled');
       res.clearCookie(SESSION_COOKIE, cookieOptions());
       res.json({ message: 'Verifica in due passaggi attivata. Accedi di nuovo con il codice Authenticator. Conserva i codici di recupero: saranno mostrati una sola volta.', recoveryCodes });
@@ -323,21 +400,21 @@ module.exports = function createAuth(pool) {
     const parsed = z.object({ username: z.string().trim().min(1).max(60), password: z.string().min(1).max(200) }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: 'Inserisci username e password.' });
     try {
-      const result = await pool.query('SELECT id,username,display_name AS "displayName",password_hash,role,active,totp_enabled_at FROM app_users WHERE username=$1', [parsed.data.username.toLowerCase()]);
+      const result = await pool.query(maria ? 'SELECT id,username,display_name AS displayName,password_hash,role,active,totp_enabled_at FROM app_users WHERE username=?' : 'SELECT id,username,display_name AS "displayName",password_hash,role,active,totp_enabled_at FROM app_users WHERE username=$1', [parsed.data.username.toLowerCase()]);
       const user = result.rows[0];
       if (!user || !user.active || !(await verifyPassword(parsed.data.password, user.password_hash))) {
         return res.status(401).json({ error: 'Credenziali non corrette.' });
       }
       if (user.totp_enabled_at) {
-        await pool.query('DELETE FROM app_mfa_challenges WHERE expires_at<NOW()');
+        await pool.query(maria ? 'DELETE FROM app_mfa_challenges WHERE expires_at<NOW(3)' : 'DELETE FROM app_mfa_challenges WHERE expires_at<NOW()');
         const challenge = crypto.randomBytes(32).toString('base64url');
-        await pool.query("INSERT INTO app_mfa_challenges(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '5 minutes')", [user.id, tokenHash(challenge)]);
+        await pool.query(maria ? 'INSERT INTO app_mfa_challenges(id,user_id,token_hash,expires_at) VALUES(?,?,?,DATE_ADD(NOW(3), INTERVAL 5 MINUTE))' : "INSERT INTO app_mfa_challenges(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '5 minutes')", maria ? [randomUUID(), user.id, tokenHash(challenge)] : [user.id, tokenHash(challenge)]);
         res.cookie('fs_mfa_challenge', challenge, challengeCookieOptions());
         return res.json({ mfaRequired: true, message: 'Inserisci il codice a 6 cifre della tua app Authenticator.' });
       }
       const token = crypto.randomBytes(32).toString('base64url');
-      await pool.query('INSERT INTO app_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3 || \' days\')::interval)', [user.id, tokenHash(token), String(SESSION_DAYS)]);
-      await pool.query('UPDATE app_users SET last_login_at=NOW() WHERE id=$1', [user.id]);
+      await pool.query(maria ? 'INSERT INTO app_sessions(id,user_id,token_hash,expires_at) VALUES(?,?,?,DATE_ADD(NOW(3), INTERVAL 8 DAY))' : 'INSERT INTO app_sessions(user_id,token_hash,expires_at) VALUES($1,$2,NOW()+($3 || \' days\')::interval)', maria ? [randomUUID(), user.id, tokenHash(token)] : [user.id, tokenHash(token), String(SESSION_DAYS)]);
+      await pool.query(maria ? 'UPDATE app_users SET last_login_at=NOW(3) WHERE id=?' : 'UPDATE app_users SET last_login_at=NOW() WHERE id=$1', [user.id]);
       await audit(user, req, 'auth.login');
       res.cookie(SESSION_COOKIE, token, cookieOptions());
       res.json({ data: { id: user.id, username: user.username, displayName: user.displayName, role: user.role, roleLabel: ROLE_LABELS[user.role], mfaEnabled: false } });
@@ -347,7 +424,7 @@ module.exports = function createAuth(pool) {
   router.post('/logout', authenticate, async (req, res, next) => {
     try {
       const token = req.cookies?.[SESSION_COOKIE];
-      if (token) await pool.query('DELETE FROM app_sessions WHERE token_hash=$1', [tokenHash(token)]);
+      if (token) await pool.query(maria ? 'DELETE FROM app_sessions WHERE token_hash=?' : 'DELETE FROM app_sessions WHERE token_hash=$1', [tokenHash(token)]);
       await audit(req.user, req, 'auth.logout');
       res.clearCookie(SESSION_COOKIE, { ...cookieOptions(), maxAge: undefined });
       res.json({ message: 'Sessione terminata.' });
@@ -361,7 +438,7 @@ module.exports = function createAuth(pool) {
   router.get('/users', authenticate, async (req, res, next) => {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Solo l’amministratore può gestire gli utenti.' });
     try {
-      const result = await pool.query('SELECT id,username,display_name AS "displayName",role,active,created_at AS "createdAt",last_login_at AS "lastLoginAt" FROM app_users ORDER BY created_at DESC');
+      const result = await pool.query(maria ? 'SELECT id,username,display_name AS displayName,role,active,created_at AS createdAt,last_login_at AS lastLoginAt FROM app_users ORDER BY created_at DESC' : 'SELECT id,username,display_name AS "displayName",role,active,created_at AS "createdAt",last_login_at AS "lastLoginAt" FROM app_users ORDER BY created_at DESC');
       res.json({ data: result.rows, roles: ROLE_LABELS });
     } catch (e) { next(e); }
   });
@@ -377,13 +454,20 @@ module.exports = function createAuth(pool) {
     if (!parsed.success) return res.status(400).json({ error: 'Dati non validi. Username 3-60 caratteri e password almeno 12 caratteri.' });
     try {
       const passwordHash = await hashPassword(parsed.data.password);
-      const result = await pool.query(
-        'INSERT INTO app_users(username,display_name,password_hash,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name AS "displayName",role,active,created_at AS "createdAt"',
-        [parsed.data.username.toLowerCase(), parsed.data.displayName, passwordHash, parsed.data.role]
-      );
+      const id = randomUUID();
+      const params = [parsed.data.username.toLowerCase(), parsed.data.displayName, passwordHash, parsed.data.role];
+      const result = maria
+        ? await pool.query(
+            'INSERT INTO app_users(id,username,display_name,password_hash,role) VALUES(?,?,?,?,?)',
+            [id, ...params]
+          ).then(async () => pool.query('SELECT id,username,display_name AS displayName,role,active,created_at AS createdAt FROM app_users WHERE id=?', [id]))
+        : await pool.query(
+            'INSERT INTO app_users(username,display_name,password_hash,role) VALUES($1,$2,$3,$4) RETURNING id,username,display_name AS "displayName",role,active,created_at AS "createdAt"',
+            params
+          );
       await audit(req.user, req, 'user.created', 'user', result.rows[0].id);
       res.status(201).json({ data: result.rows[0] });
-    } catch (e) { if (e.code === '23505') return res.status(409).json({ error: 'Username già utilizzato.' }); next(e); }
+    } catch (e) { if (e.code === '23505' || e.code === 'ER_DUP_ENTRY') return res.status(409).json({ error: 'Username già utilizzato.' }); next(e); }
   });
 
   router.patch('/users/:id/active', authenticate, async (req, res, next) => {
@@ -392,9 +476,12 @@ module.exports = function createAuth(pool) {
     if (!parsed.success) return res.status(400).json({ error: 'Stato utente non valido.' });
     if (req.params.id === req.user.id && !parsed.data.active) return res.status(400).json({ error: 'Non puoi disattivare il tuo account mentre sei collegato.' });
     try {
-      const result = await pool.query('UPDATE app_users SET active=$1,updated_at=NOW() WHERE id=$2 RETURNING id,username,active', [parsed.data.active, req.params.id]);
+      const result = maria
+        ? await pool.query('UPDATE app_users SET active=?,updated_at=NOW(3) WHERE id=?', [parsed.data.active, req.params.id])
+            .then(async update => update.rowCount ? pool.query('SELECT id,username,active FROM app_users WHERE id=?', [req.params.id]) : update)
+        : await pool.query('UPDATE app_users SET active=$1,updated_at=NOW() WHERE id=$2 RETURNING id,username,active', [parsed.data.active, req.params.id]);
       if (!result.rowCount) return res.status(404).json({ error: 'Utente non trovato.' });
-      if (!parsed.data.active) await pool.query('DELETE FROM app_sessions WHERE user_id=$1', [req.params.id]);
+      if (!parsed.data.active) await pool.query(maria ? 'DELETE FROM app_sessions WHERE user_id=?' : 'DELETE FROM app_sessions WHERE user_id=$1', [req.params.id]);
       await audit(req.user, req, parsed.data.active ? 'user.activated' : 'user.deactivated', 'user', req.params.id);
       res.json({ data: result.rows[0] });
     } catch (e) { next(e); }
