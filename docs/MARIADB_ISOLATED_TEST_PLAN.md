@@ -44,3 +44,12 @@ Dopo l'applicazione delle migrazioni 001-007, la CI esegue `test/mariadb-tenant-
 La migrazione 007 aggiunge FK `company_id -> companies.id` a tutte le tabelle tenant e cambia l'unicità delle targhe da globale a `(company_id, plate)`. Il test di integrazione del modulo tenant inserisce inoltre due imprese fittizie e verifica che due aziende possano usare la stessa targa senza condividere dati.
 
 Il test viene eseguito esclusivamente contro il servizio MariaDB 11.4 usa-e-getta della GitHub Actions. I guardrail runtime impediscono connessioni remote e database non `_test`/`_staging`; non eseguire questo piano su Hestia o produzione.
+
+
+## Backup/restore MariaDB — round-trip disposable CI
+
+Dal 3 dicembre 2026 la workflow MariaDB isolated integration esegue anche `scripts/test-mariadb-backup-restore.sh` contro il solo servizio MariaDB 11.4 usa-e-getta della CI. Il test richiede host loopback e database sorgente con suffisso `_test`, crea un'impresa e un cliente fixture, genera un dump `mariadb-dump`, ripristina in un secondo database temporaneo e confronta il numero di tabelle e la presenza della riga fixture. Il database di ripristino e la fixture sorgente vengono eliminati al termine.
+
+Esito verificato sul commit `f78d08a0f78dc4aaabce88d43874f84d8219a888`: **32 tabelle e riga fixture ripristinate correttamente**. I workflow MariaDB isolated integration, multi-tenant branch checks ed email notification tests sono SUCCESS.
+
+Questo dimostra un round-trip tecnico su un database usa-e-getta, non prova ancora backup cifrato, conservazione off-site, restore da backup di produzione, RPO/RTO, procedure operative Hestia o disaster recovery. Nessun backup o restore di un database persistente è stato eseguito.
