@@ -58,6 +58,19 @@ jobs:
         run: timeout 240s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-marketplace.integration.test.js test/mariadb-platform-company.integration.test.js test/mariadb-platform-marketplace.integration.test.js test/mariadb-public-intake.integration.test.js
       - name: Run MariaDB tenant data isolation integration test
         run: timeout 240s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-tenant-customers-cases.integration.test.js
+      - name: Verify disposable MariaDB backup and restore
+        env:
+          MARIADB_HOST: 127.0.0.1
+          MARIADB_PORT: 3306
+          MARIADB_DATABASE: funeral_smart_test
+          MARIADB_USER: funeral_test
+          MARIADB_PASSWORD: isolated-test-password
+          MARIADB_ROOT_PASSWORD: isolated-root-password
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-client
+          bash -n scripts/test-mariadb-backup-restore.sh
+          bash scripts/test-mariadb-backup-restore.sh
 
   node-tests:
     runs-on: ubuntu-latest
