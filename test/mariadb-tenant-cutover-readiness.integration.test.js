@@ -36,6 +36,7 @@ test('MariaDB tenant preflight accepts the fully migrated disposable schema with
     assert.equal(result.dialect, 'mariadb');
     assert.equal(result.checkedTables, 18);
     assert.equal(result.checkedForeignKeys, 21);
+    assert.equal(result.checkedReferences, 21);
     assert.equal(result.checkedUniqueIndexes, 4);
     assert.equal(result.checkedTenantRows, 9);
     assert.equal(result.checkedRelations, 8);
