@@ -145,3 +145,18 @@ La CI della PR deve risultare verde prima di considerare conclusa questa correzi
 La nuova migrazione `007_tenant_cutover_constraints.sql` aggiunge i riferimenti `company_id -> companies.id` sulle nove tabelle tenant e sostituisce l'indice globale `vehicles.plate` con l'unicità `(company_id, plate)`. Il runner MariaDB applica la migrazione 007 dopo 001-006. Il test di integrazione del preflight è eseguito in CI su MariaDB 11.4 usa-e-getta, dopo le migrazioni.
 
 Questa implementazione resta sperimentale: fino alla CI finale verde e alla review del diff non considerare sbloccato alcun ambiente persistente. I guardrail `mariadb-runtime.js` continuano a impedire connessioni remote e database senza suffisso `_test`/`_staging`; non è un via libera per Hestia o produzione.
+
+
+## Stato corrente verificato — 3 dicembre 2026
+
+Questa sezione prevale sulle note storiche precedenti quando descrivono uno stato superato.
+
+- La PR #121 contiene il wiring MariaDB sperimentale in `server.js`, il relativo adapter e il migration runner. Il driver PostgreSQL resta il comportamento predefinito.
+- Il runtime MariaDB è deliberatamente limitato a host loopback e database con suffisso `_test` o `_staging`: non può collegarsi a un database remoto Hestia né a un database di produzione.
+- Il preflight tenant MariaDB read-only è implementato in `tenant-cutover-readiness-mariadb.js` ed è selezionato dal dispatcher comune. Verifica schema, InnoDB, vincoli, indici tenant-scoped, dati orfani e relazioni cross-company.
+- La migrazione `007_tenant_cutover_constraints.sql` completa i vincoli aziendali e sostituisce l'unicità globale delle targhe con l'unicità per azienda.
+- Il provisioning iniziale del portale imprese richiede un grant `platform_access` attivo con ruolo owner e MFA; il ruolo globale legacy non è sufficiente.
+- Sul commit `d0870d8f88e2dcdc79e6378a5472f5eb24a0b86e`, i workflow GitHub `Multi-tenant branch checks`, `MariaDB isolated integration` ed `Email notification tests` sono terminati tutti con esito SUCCESS. I test sono stati eseguiti su database usa-e-getta.
+- La PR #121 resta aperta e Draft. Questi risultati non equivalgono a collaudo Hestia, browser/E2E, backup/restore, revisione privacy/legal o autorizzazione al cutover.
+
+Non modificare i guardrail, non attivare `ENABLE_MULTI_TENANT` su ambienti persistenti e non eseguire merge/deploy senza approvazione esplicita.
