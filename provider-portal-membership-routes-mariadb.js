@@ -33,7 +33,8 @@ function createMariaDbProviderMembershipRouter({ pool, authenticate } = {}) {
     if (!accessId.success || !parsed.success) return res.status(400).json({ error: 'Identificativo o ruolo non valido.' });
     try {
       const outcome = await pool.transaction(async tx => {
-        await tx.query('SELECT id FROM providers WHERE id = ? AND status = \'verified\' FOR UPDATE', [req.provider.providerId]);
+        const provider = await tx.query('SELECT id FROM providers WHERE id = ? AND status = \'verified\' FOR UPDATE', [req.provider.providerId]);
+        if (!provider.rowCount) return { status: 409, error: 'L’impresa non è più verificata: operazione non consentita.' };
         const found = await tx.query('SELECT id, user_id AS userId, role, status FROM provider_user_access WHERE id = ? AND provider_id = ? FOR UPDATE', [accessId.data, req.provider.providerId]);
         if (!found.rowCount) return { status: 404, error: 'Collaboratore non trovato.' };
         const member = found.rows[0];
@@ -58,7 +59,8 @@ function createMariaDbProviderMembershipRouter({ pool, authenticate } = {}) {
     if (!accessId.success) return res.status(400).json({ error: 'Identificativo collaboratore non valido.' });
     try {
       const outcome = await pool.transaction(async tx => {
-        await tx.query('SELECT id FROM providers WHERE id = ? AND status = \'verified\' FOR UPDATE', [req.provider.providerId]);
+        const provider = await tx.query('SELECT id FROM providers WHERE id = ? AND status = \'verified\' FOR UPDATE', [req.provider.providerId]);
+        if (!provider.rowCount) return { status: 409, error: 'L’impresa non è più verificata: operazione non consentita.' };
         const found = await tx.query('SELECT id, user_id AS userId, role, status FROM provider_user_access WHERE id = ? AND provider_id = ? FOR UPDATE', [accessId.data, req.provider.providerId]);
         if (!found.rowCount) return { status: 404, error: 'Collaboratore non trovato.' };
         const member = found.rows[0];
