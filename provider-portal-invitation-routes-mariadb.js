@@ -4,6 +4,7 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { z } = require('zod');
 const createProviderContext = require('./provider-portal-context');
+const createPlatformAccess = require('./platform-access');
 
 const inviteSchema = z.object({
   email: z.string().trim().email().max(254),
@@ -20,6 +21,7 @@ function createMariaDbProviderInvitationRouter({ pool, authenticate, sendInvitat
   if (typeof authenticate !== 'function') throw new TypeError('Authentication middleware is required.');
   const router = express.Router();
   const providerContext = createProviderContext(pool);
+  const requirePlatformOwner = createPlatformAccess(pool).requirePlatformRole('owner');
   router.use(authenticate);
 
   async function createInvitation(providerId, req, res, next) {
@@ -88,8 +90,7 @@ function createMariaDbProviderInvitationRouter({ pool, authenticate, sendInvitat
     return res.status(201).json({ message: 'Invito inviato. Il collegamento è valido per 72 ore.', data: { invitationId, email, role: parsed.data.role, expiresAt } });
   }
 
-  router.post('/providers/:providerId/invitations', async (req, res, next) => {
-    if (!['admin', 'platform_owner'].includes(req.user?.role)) return res.status(403).json({ error: 'Solo un amministratore della piattaforma può attivare il primo accesso dell’impresa.' });
+  router.post('/providers/:providerId/invitations', requirePlatformOwner, async (req, res, next) => {
     const providerId = z.string().uuid().safeParse(req.params.providerId);
     if (!providerId.success) return res.status(400).json({ error: 'Identificativo impresa non valido.' });
     return createInvitation(providerId.data, req, res, next);
