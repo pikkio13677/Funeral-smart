@@ -101,12 +101,26 @@ function verifyTotp(secret, code) {
   }
   return false;
 }
+function crossOriginCookieOptions(maxAge) {
+  // Render serves the staging web and API on different HTTPS origins. Browsers
+  // treat their fetches as cross-site, so session/MFA cookies must be sent with
+  // SameSite=None; Secure even when NODE_ENV is not set to production.
+  const isHttpsDeployment = process.env.NODE_ENV === 'production' || process.env.RENDER === 'true';
+  return {
+    httpOnly: true,
+    secure: isHttpsDeployment,
+    sameSite: isHttpsDeployment ? 'none' : 'lax',
+    path: '/',
+    maxAge
+  };
+}
+
 function challengeCookieOptions() {
-  return { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: 5 * 60 * 1000 };
+  return crossOriginCookieOptions(5 * 60 * 1000);
 }
 
 function cookieOptions() {
-  return { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000 };
+  return crossOriginCookieOptions(SESSION_DAYS * 24 * 60 * 60 * 1000);
 }
 
 module.exports = function createAuth(pool) {
@@ -414,7 +428,7 @@ module.exports = function createAuth(pool) {
       const token = req.cookies?.[SESSION_COOKIE];
       if (token) await pool.query(maria ? 'DELETE FROM app_sessions WHERE token_hash=?' : 'DELETE FROM app_sessions WHERE token_hash=$1', [tokenHash(token)]);
       await audit(req.user, req, 'auth.logout');
-      res.clearCookie(SESSION_COOKIE, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/' });
+      res.clearCookie(SESSION_COOKIE, { ...cookieOptions(), maxAge: undefined });
       res.json({ message: 'Sessione terminata.' });
     } catch (e) { next(e); }
   });
