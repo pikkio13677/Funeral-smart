@@ -42,9 +42,9 @@ function createMariaDbProviderPortalReadRouter(pool, options = {}) {
     try {
       const summary = await pool.query(
         `SELECT
-          SUM(CASE WHEN response.id IS NULL THEN 1 ELSE 0 END) AS newCount,
-          SUM(CASE WHEN response.status = 'accepted' THEN 1 ELSE 0 END) AS acceptedCount,
-          SUM(CASE WHEN response.status = 'rejected' THEN 1 ELSE 0 END) AS rejectedCount,
+          COALESCE(SUM(CASE WHEN response.id IS NULL THEN 1 ELSE 0 END), 0) AS newCount,
+          COALESCE(SUM(CASE WHEN response.status = 'accepted' THEN 1 ELSE 0 END), 0) AS acceptedCount,
+          COALESCE(SUM(CASE WHEN response.status = 'rejected' THEN 1 ELSE 0 END), 0) AS rejectedCount,
           COUNT(*) AS activeCount
          FROM inquiry_provider_assignments assignment
          JOIN inquiries inquiry ON inquiry.id = assignment.inquiry_id
