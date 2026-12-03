@@ -142,5 +142,5 @@ test('tenant startup preflight dispatches MariaDB pools to the dialect-specific 
     /MariaDB tables missing/
   );
   assert.equal(queries.length, 1);
-  assert.match(queries[0], /information_schema\\.TABLES/);
+  assert.match(queries[0], /information_schema\.TABLES/);
 });
