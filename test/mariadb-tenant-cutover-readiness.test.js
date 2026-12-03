@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const assertReady = require('../tenant-cutover-readiness-mariadb');
-const { REQUIRED_SCHEMA_TABLES } = require('../tenant-cutover-readiness-mariadb');
+const { REQUIRED_SCHEMA_TABLES, MARIADB_FOREIGN_KEY_NAMES, MARIADB_UNIQUE_INDEX_NAMES } = require('../tenant-cutover-readiness-mariadb');
 const { REQUIRED_COLUMNS, REQUIRED_FOREIGN_KEYS, REQUIRED_UNIQUE_INDEXES } = require('../tenant-cutover-readiness');
 
 function makePool({ prefixIndex = null, wrongForeignKeyName = null, permissiveForeignKey = null } = {}) {
@@ -18,7 +18,7 @@ function makePool({ prefixIndex = null, wrongForeignKeyName = null, permissiveFo
         const rows = [];
         for (const fk of REQUIRED_FOREIGN_KEYS) fk.localColumns.forEach((columnName, index) => rows.push({
           tableName: fk.table,
-          constraintName: fk.name === wrongForeignKeyName ? 'unexpected_fk_name' : fk.name,
+          constraintName: fk.name === wrongForeignKeyName ? 'unexpected_fk_name' : (MARIADB_FOREIGN_KEY_NAMES[fk.name] || fk.name),
           columnName,
           referencedTable: fk.referencedTable,
           referencedColumn: fk.referencedColumns[index],
@@ -33,7 +33,7 @@ function makePool({ prefixIndex = null, wrongForeignKeyName = null, permissiveFo
         for (const index of REQUIRED_UNIQUE_INDEXES) {
           const columns = index.keyColumns.replace(/[()\s]/g, '').split(',');
           columns.forEach((columnName, position) => rows.push({
-            tableName: index.table, indexName: index.name, nonUnique: 0,
+            tableName: index.table, indexName: MARIADB_UNIQUE_INDEX_NAMES[index.name] || index.name, nonUnique: 0,
             sequenceNumber: position + 1, columnName,
             subPart: index.name === prefixIndex ? 8 : null
           }));
