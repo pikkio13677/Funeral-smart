@@ -91,8 +91,51 @@ function mountApiRouters({ app, pool, auth, emailNotifications, env = process.en
     providerPortal = { enabled: true };
   }
 
+  // The platform owner console has an independent, opt-in staging gate.
+  // It must never implicitly enable tenant context or legacy-admin cutover.
+  const platformConsoleEnabled = env.ENABLE_PLATFORM_CONSOLE === 'true' && env.NODE_ENV !== 'production';
+  let platformRouter = null;
+  let marketplaceRouter = null;
+  if (platformConsoleEnabled) {
+    const platformSchemaGuard = async (_req, res, next) => {
+      try {
+        const schema = await pool.query(
+          `SELECT
+             to_regclass('public.app_users') IS NOT NULL AS app_users,
+             to_regclass('public.companies') IS NOT NULL AS companies,
+             to_regclass('public.company_memberships') IS NOT NULL AS company_memberships,
+             to_regclass('public.platform_access') IS NOT NULL AS platform_access,
+             to_regclass('public.platform_audit_log') IS NOT NULL AS platform_audit_log,
+             to_regclass('public.inquiries') IS NOT NULL AS inquiries,
+             to_regclass('public.providers') IS NOT NULL AS providers,
+             to_regclass('public.provider_applications') IS NOT NULL AS provider_applications,
+             to_regclass('public.price_lists') IS NOT NULL AS price_lists,
+             to_regclass('public.service_types') IS NOT NULL AS service_types,
+             to_regclass('public.inquiry_provider_assignments') IS NOT NULL AS inquiry_provider_assignments`
+        );
+        if (!schema.rowCount || Object.values(schema.rows[0]).some(value => value !== true)) {
+          return res.status(503).json({ error: 'Console piattaforma non pronta: schema richiesto non disponibile.' });
+        }
+        return next();
+      } catch (_error) {
+        return res.status(503).json({ error: 'Verifica disponibilità console piattaforma non riuscita.' });
+      }
+    };
+    const platformAccess = createPlatformAccess(pool);
+    platformRouter = createPlatformCompanyRouter(pool, {
+      authenticate: auth.authenticate,
+      requirePlatformRole: platformAccess.requirePlatformRole
+    });
+    marketplaceRouter = createPlatformMarketplaceRouter(pool, {
+      authenticate: auth.authenticate,
+      requirePlatformRole: platformAccess.requirePlatformRole
+    });
+    app.use('/api/v1/platform', platformSchemaGuard, platformRouter);
+    app.use('/api/v1/platform', platformSchemaGuard, marketplaceRouter);
+  }
+
   if (!multiTenantEnabled) {
-    return { multiTenantEnabled: false, authRouter, providerPortal };
+    return { multiTenantEnabled: false, platformConsoleEnabled, authRouter, providerPortal, platformRouter, marketplaceRouter };
   }
 
   const tenantApi = createTenantApi({
@@ -110,17 +153,19 @@ function mountApiRouters({ app, pool, auth, emailNotifications, env = process.en
   // This replaces, rather than supplements, the legacy global admin router.
   app.use('/api/v1/admin', tenantApi.router);
 
-  const platformAccess = createPlatformAccess(pool);
-  const platformRouter = createPlatformCompanyRouter(pool, {
-    authenticate: auth.authenticate,
-    requirePlatformRole: platformAccess.requirePlatformRole
-  });
-  app.use('/api/v1/platform', platformRouter);
-  const marketplaceRouter = createPlatformMarketplaceRouter(pool, {
-    authenticate: auth.authenticate,
-    requirePlatformRole: platformAccess.requirePlatformRole
-  });
-  app.use('/api/v1/platform', marketplaceRouter);
+  if (!platformRouter) {
+    const platformAccess = createPlatformAccess(pool);
+    platformRouter = createPlatformCompanyRouter(pool, {
+      authenticate: auth.authenticate,
+      requirePlatformRole: platformAccess.requirePlatformRole
+    });
+    app.use('/api/v1/platform', platformRouter);
+    marketplaceRouter = createPlatformMarketplaceRouter(pool, {
+      authenticate: auth.authenticate,
+      requirePlatformRole: platformAccess.requirePlatformRole
+    });
+    app.use('/api/v1/platform', marketplaceRouter);
+  }
 
   return { multiTenantEnabled: true, authRouter, tenantApi, platformRouter, marketplaceRouter, providerPortal };
 }
