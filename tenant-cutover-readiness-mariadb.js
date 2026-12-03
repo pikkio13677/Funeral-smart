@@ -78,14 +78,15 @@ async function assertMariaDbTenantSchemaReady(pool) {
   }
 
   const foreignKeyResult = await pool.query(
-    'SELECT TABLE_NAME AS tableName, CONSTRAINT_NAME AS constraintName, COLUMN_NAME AS columnName, REFERENCED_TABLE_NAME AS referencedTable, REFERENCED_COLUMN_NAME AS referencedColumn, ORDINAL_POSITION AS ordinalPosition FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME, ORDINAL_POSITION'
+    'SELECT k.TABLE_NAME AS tableName, k.CONSTRAINT_NAME AS constraintName, k.COLUMN_NAME AS columnName, k.REFERENCED_TABLE_NAME AS referencedTable, k.REFERENCED_COLUMN_NAME AS referencedColumn, k.ORDINAL_POSITION AS ordinalPosition, r.UPDATE_RULE AS updateRule, r.DELETE_RULE AS deleteRule FROM information_schema.KEY_COLUMN_USAGE k JOIN information_schema.REFERENTIAL_CONSTRAINTS r ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.TABLE_NAME = k.TABLE_NAME AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME WHERE k.TABLE_SCHEMA = DATABASE() AND k.REFERENCED_TABLE_NAME IS NOT NULL ORDER BY k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION'
   );
   const actualForeignKeys = groupByConstraint(foreignKeyResult.rows);
   const missingForeignKeys = REQUIRED_FOREIGN_KEYS.filter(required => !actualForeignKeys.some(actual =>
     actual[0].tableName === required.table &&
     actual.map(row => row.columnName).join(',') === required.localColumns.join(',') &&
     actual[0].referencedTable === required.referencedTable &&
-    actual.map(row => row.referencedColumn).join(',') === required.referencedColumns.join(',')
+    actual.map(row => row.referencedColumn).join(',') === required.referencedColumns.join(',') &&
+    actual.every(row => row.updateRule === 'RESTRICT' && row.deleteRule === 'RESTRICT')
   ));
   if (missingForeignKeys.length) {
     throw new Error('Tenant cutover blocked: MariaDB composite foreign keys missing or incomplete: ' + missingForeignKeys.map(item => item.name).join(', '));
