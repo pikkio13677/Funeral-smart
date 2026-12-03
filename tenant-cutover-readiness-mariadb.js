@@ -104,7 +104,7 @@ async function assertMariaDbTenantSchemaReady(pool) {
   const missingUniqueIndexes = REQUIRED_UNIQUE_INDEXES.filter(required => !actualIndexes.some(index =>
     index.tableName === required.table &&
     index.unique &&
-    index.columns.join(',') === required.keyColumns.replace(/[()\\s]/g, '')
+    index.columns.join(',') === required.keyColumns.replace(/[()\s]/g, '')
   ));
   if (missingUniqueIndexes.length) {
     throw new Error('Tenant cutover blocked: MariaDB company-scoped unique indexes missing: ' + missingUniqueIndexes.map(item => item.name).join(', '));
