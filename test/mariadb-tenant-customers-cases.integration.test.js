@@ -2,8 +2,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
 const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createTenantCustomersCasesRouter = require('../tenant-customers-cases-routes');
@@ -11,6 +9,7 @@ const createTenantStaffVehiclesRouter = require('../tenant-staff-vehicles-routes
 const createTenantInventoryTasksRouter = require('../tenant-inventory-tasks-routes');
 const createTenantDashboardRouter = require('../tenant-dashboard-routes');
 const createTenantInvoicesPaymentsRouter = require('../tenant-invoices-payments-routes');
+const { runMariaDbMigrations } = require('../migrate-mariadb');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -40,6 +39,14 @@ function assertDisposableTestDatabase(value) {
 test('MariaDB tenant customers/cases schema enforces company boundaries', { skip: !connectionUrl }, async () => {
   assertDisposableTestDatabase(connectionUrl);
   const url = new URL(connectionUrl);
+  const migrationEnv = {
+    MARIADB_HOST: url.hostname,
+    MARIADB_PORT: url.port || '3306',
+    MARIADB_DATABASE: decodeURIComponent(url.pathname.substring(1)),
+    MARIADB_USER: decodeURIComponent(url.username),
+    MARIADB_PASSWORD: decodeURIComponent(url.password)
+  };
+  await runMariaDbMigrations({ env: migrationEnv });
   const pool = mariadb.createPool({
     host: url.hostname,
     port: Number(url.port || 3306),
@@ -51,19 +58,6 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
   });
 
   try {
-    const schema = await fs.readFile(
-      path.join(__dirname, '../migrations/mariadb/002_tenant_customers_cases.sql'),
-      'utf8'
-    );
-    const managementSchema = await fs.readFile(
-      path.join(__dirname, '../migrations/mariadb/003_tenant_management.sql'),
-      'utf8'
-    );
-    const executable = (schema + '\n' + managementSchema).split('\n').filter(line => !line.trimStart().startsWith('--')).join('\n');
-    for (const statement of executable.split(';').map(s => s.trim()).filter(Boolean)) {
-      await pool.query(statement);
-    }
-
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
       await pool.query('DELETE FROM ' + table).catch(error => {
         if (error.code !== 'ER_NO_SUCH_TABLE') throw error;
