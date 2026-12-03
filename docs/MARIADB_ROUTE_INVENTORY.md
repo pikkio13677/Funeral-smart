@@ -41,3 +41,18 @@ This is a static, read-only scan of staging branch route files. Counts are simpl
 ## Avoid mechanical conversions
 - Placeholder rewriting is not enough: casts, `RETURNING`, `FILTER`, `ILIKE`, `LATERAL`, date functions, generated series, JSON operators, catalog queries and locking semantics need explicit treatment.
 - No production database, Render settings, deployment, secrets, or live emails were touched.
+
+
+## Aggiornamento stato conversione — 3 dicembre 2026 — PR #121
+
+Le tabelle e i conteggi sopra sono una ricognizione storica della baseline e non descrivono il branch sperimentale corrente. Sul branch #121 i moduli tenant elencati hanno ora percorsi MariaDB espliciti, inclusi placeholder `?`, transazioni via adapter e query dedicate per il dialetto. `tenant-api-router.js` compone i moduli; il cutover rimane dietro guardrail separati.
+
+Copertura CI MariaDB 11.4 disposable:
+- schema tenant, FK composte, indici aziendali e isolamento tra imprese;
+- clienti/pratiche, personale/mezzi, magazzino/movimenti, attività, dashboard, fatture e pagamenti;
+- amministrazione azienda, ultimo amministratore, inviti e selezione del contesto;
+- autenticazione/sessioni/MFA, portale imprese, marketplace e intake;
+- migrazioni idempotenti e recupero dopo DDL parzialmente applicato;
+- preflight tenant read-only e avvio HTTP dopo preflight.
+
+Ultimo commit verificato per codice/test: `893e64f761ae068c78c9480a2b45db3c673079d1`; i workflow MariaDB isolated integration, multi-tenant branch checks ed email notification tests sono passati. PR #121 resta Draft. Il runtime continua a rifiutare host MariaDB remoti e database diversi da `_test`/`_staging`; nessuna di queste verifiche equivale a cutover o collaudo Hestia.
