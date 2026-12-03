@@ -25,10 +25,10 @@ function createTenantDashboardRouter(pool) {
     try {
       const queries = maria
         ? [
-            "SELECT COUNT(*) AS total, SUM(CASE WHEN status IN ('open','planned','in_progress') THEN 1 ELSE 0 END) AS active FROM funeral_cases WHERE company_id = ?",
+            "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status IN ('open','planned','in_progress') THEN 1 ELSE 0 END),0) AS active FROM funeral_cases WHERE company_id = ?",
             'SELECT COUNT(*) AS total FROM customers WHERE company_id = ?',
             'SELECT COUNT(*) AS total FROM staff WHERE company_id = ? AND active = TRUE',
-            "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END) AS available FROM vehicles WHERE company_id = ?",
+            "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN status = 'available' THEN 1 ELSE 0 END),0) AS available FROM vehicles WHERE company_id = ?",
             'SELECT COALESCE(SUM(CASE WHEN quantity <= min_quantity THEN 1 ELSE 0 END),0) AS low FROM inventory_items WHERE company_id = ?',
             "SELECT COUNT(*) AS open FROM tasks WHERE company_id = ? AND status IN ('open','in_progress')",
             `SELECT COALESCE(SUM(GREATEST(i.amount - COALESCE(p.paid,0),0)),0) AS outstanding
