@@ -30,8 +30,6 @@ test('MariaDB tenant preflight accepts the fully migrated disposable schema with
         return runtime.adapter.query(sql, params);
       }
     };
-    const indexRows = await runtime.adapter.query('SELECT TABLE_NAME AS tableName, INDEX_NAME AS indexName, NON_UNIQUE AS nonUnique, SEQ_IN_INDEX AS sequenceNumber, COLUMN_NAME AS columnName FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?,?,?,?) ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX', ['funeral_cases','vehicles','inventory_items','invoices']);
-    console.log('MariaDB tenant preflight index metadata:', JSON.stringify(indexRows.rows));
     const result = await assertTenantSchemaReady(readOnlyPool);
 
     assert.equal(result.ready, true);
