@@ -47,6 +47,7 @@ function harness() {
     qcity: element('Torino'),
     qcountry: element(''),
     qbudget: element(''),
+    quotePanel: element(),
     requestResult: element(),
     copyRequest: element()
   };
@@ -142,5 +143,5 @@ test('service-card action preselects service and carries context into inquiry no
   assert.equal(ids.qservice.value, 'Sepoltura');
   assert.match(ids.qnotes.value, /prezzo simulato/);
   assert.equal(ids.qcity.focusCalled, true);
-  assert.equal(ids.qnotes.scrollCalled, false);
+  assert.equal(ids.quotePanel.scrollCalled, true);
 });
