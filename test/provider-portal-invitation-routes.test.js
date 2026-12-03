@@ -36,21 +36,25 @@ test('provider invitation routes require authentication middleware', () => {
   assert.throws(() => createRouter({ pool: { query() {}, connect() {} } }), /Authentication middleware/);
 });
 
-test('platform bootstrap invitation requires a platform administrator and valid provider UUID', async () => {
+test('provider bootstrap requires an active platform owner grant rather than app_users.role', async () => {
   let connected = false;
   const router = createRouter({
-    pool: { query: async () => ({}), connect: async () => { connected = true; } },
+    pool: {
+      query: async () => ({ rowCount: 0, rows: [] }),
+      connect: async () => { connected = true; }
+    },
     authenticate: (_req, _res, next) => next(),
     sendInvitationEmail: async () => true,
     publicAppUrl: 'https://example.test'
   });
-  const invoke = handler(router, '/providers/:providerId/invitations', 'post');
-  const denied = response();
-  await invoke({ user: { id: 'u1', role: 'operator' }, params: { providerId: 'bad' }, body: {} }, denied, e => { throw e; });
-  assert.equal(denied.statusCode, 403);
-  const invalid = response();
-  await invoke({ user: { id: 'u1', role: 'admin' }, params: { providerId: 'bad' }, body: {} }, invalid, e => { throw e; });
-  assert.equal(invalid.statusCode, 400);
+  const route = router.stack.find(item => item.route?.path === '/providers/:providerId/invitations');
+  assert.ok(route);
+  const authorize = route.route.stack[0].handle;
+  for (const user of [{ id: 'u1', role: 'operator' }, { id: 'u1', role: 'admin' }, { id: 'u1', role: 'platform_owner' }]) {
+    const res = response();
+    await authorize({ user }, res, () => assert.fail('caller without platform_access must be denied'));
+    assert.equal(res.statusCode, 403);
+  }
   assert.equal(connected, false);
 });
 
