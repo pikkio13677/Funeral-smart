@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const mariadb = require('mariadb');
 const { createMariaDbAdapter } = require('../database-adapter-mariadb');
 const createTenantContext = require('../tenant-context');
+const createCompanyContextRouter = require('../company-context-routes');
 
 const connectionUrl = process.env.MARIADB_TEST_URL;
 
@@ -19,6 +20,12 @@ function response() {
 
 function tokenHash(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function routeHandler(router, routePath, method) {
+  const layer = router.stack.find(item => item.route?.path === routePath && item.route.methods[method]);
+  assert.ok(layer, 'missing route ' + method.toUpperCase() + ' ' + routePath);
+  return layer.route.stack[0].handle;
 }
 
 test('MariaDB identity schema enforces active tenant session context', { skip: !connectionUrl }, async () => {
@@ -55,9 +62,35 @@ test('MariaDB identity schema enforces active tenant session context', { skip: !
       [membershipId, companyId, userId, 'manager', 'active']
     );
     await adapter.query(
-      'INSERT INTO app_sessions (id, user_id, token_hash, active_membership_id, expires_at) VALUES (?, ?, ?, ?, DATE_ADD(NOW(3), INTERVAL 1 DAY))',
-      [sessionId, userId, hash, membershipId]
+      'INSERT INTO app_sessions (id, user_id, token_hash, active_membership_id, expires_at) VALUES (?, ?, ?, NULL, DATE_ADD(NOW(3), INTERVAL 1 DAY))',
+      [sessionId, userId, hash]
     );
+
+    const companyContextRouter = createCompanyContextRouter(
+      adapter,
+      (_req, _res, next) => next(),
+      tokenHash
+    );
+    const companiesResponse = response();
+    await routeHandler(companyContextRouter, '/companies', 'get')(
+      { user: { id: userId } }, companiesResponse, error => { throw error; }
+    );
+    assert.equal(companiesResponse.body.data.length, 1);
+    assert.equal(companiesResponse.body.data[0].id, companyId);
+
+    const selectionResponse = response();
+    await routeHandler(companyContextRouter, '/active-company', 'post')({
+      user: { id: userId },
+      cookies: { fs_session: sessionToken },
+      body: { companyId }
+    }, selectionResponse, error => { throw error; });
+    assert.equal(selectionResponse.statusCode, 200);
+    assert.equal(selectionResponse.body.data.membershipId, membershipId);
+    const selectedSession = await adapter.query(
+      'SELECT active_membership_id AS activeMembershipId FROM app_sessions WHERE id = ?',
+      [sessionId]
+    );
+    assert.equal(selectedSession.rows[0].activeMembershipId, membershipId);
 
     const req = { user: { id: userId, mfaEnabled: true }, cookies: { fs_session: sessionToken } };
     const res = response();
