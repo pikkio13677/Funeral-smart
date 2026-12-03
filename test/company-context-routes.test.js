@@ -65,7 +65,7 @@ test('selects only a membership verified for the current user and session', asyn
     },
     release() { calls.push({ released: true }); }
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => 'hashed-' + token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => 'hashed-' + token);
   const res = response();
   let nextError;
   await routeHandler(router, '/active-company', 'post')({
@@ -95,7 +95,7 @@ test('rolls back when the user is not a member of the requested company', async 
     },
     release() {}
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => token);
   const res = response();
   await routeHandler(router, '/active-company', 'post')({
     user: { id: 'user-3' },
@@ -121,7 +121,7 @@ test('uses the configured session cookie name when selecting a company', async (
     release() {}
   };
   const router = createCompanyContextRouter(
-    { connect: async () => client },
+    { query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client },
     (_req, _res, next) => next(),
     token => 'custom-hash:' + token,
     'custom_session'
@@ -171,7 +171,7 @@ test('rejects an expired or unknown session before checking company membership',
     },
     release() {}
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => 'digest:' + token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => 'digest:' + token);
   const res = response();
   await routeHandler(router, '/active-company', 'post')({
     user: { id: 'user-2' }, cookies: { fs_session: 'q'.repeat(40) },
@@ -199,7 +199,7 @@ test('rejects selection when the company is inactive even if a membership row is
     },
     release() {}
   };
-  const router = createCompanyContextRouter({ connect: async () => client }, (_req, _res, next) => next(), token => token);
+  const router = createCompanyContextRouter({ query: async () => ({ rowCount: 0, rows: [] }), connect: async () => client }, (_req, _res, next) => next(), token => token);
   const res = response();
   await routeHandler(router, '/active-company', 'post')({
     user: { id: 'user-3' }, cookies: { fs_session: 'r'.repeat(40) },
