@@ -31,7 +31,7 @@ function makePool({ prefixIndex = null, wrongForeignKeyName = null, permissiveFo
       if (sql.includes('information_schema.STATISTICS')) {
         const rows = [];
         for (const index of REQUIRED_UNIQUE_INDEXES) {
-          const columns = index.keyColumns.replace(/[()\\s]/g, '').split(',');
+          const columns = index.keyColumns.replace(/[()\s]/g, '').split(',');
           columns.forEach((columnName, position) => rows.push({
             tableName: index.table, indexName: index.name, nonUnique: 0,
             sequenceNumber: position + 1, columnName,
@@ -43,7 +43,7 @@ function makePool({ prefixIndex = null, wrongForeignKeyName = null, permissiveFo
       if (sql.includes('information_schema.CHECK_CONSTRAINTS')) return { rows: [{ checkClause: "role IN ('admin','platform_owner')" }] };
       if (sql.includes('FROM platform_bootstrap_state')) return { rows: [{ singleton: 1 }] };
       if (sql.includes('FROM app_users u')) return { rows: [{ count: 0 }] };
-      if (/^\\s*SELECT COUNT\\(\\*\\) AS count FROM /i.test(sql)) return { rows: [{ count: 0 }] };
+      if (/^\s*SELECT COUNT\(\*\) AS count FROM /i.test(sql)) return { rows: [{ count: 0 }] };
       throw new Error('Unexpected preflight query: ' + sql);
     }
   };
