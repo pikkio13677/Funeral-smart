@@ -15,7 +15,7 @@ const mountApiRouters = require('./api-route-mounts');
 const createPublicIntakeRouter = require('./public-intake-routes');
 const getAllowedOrigins = require('./cors-origins');
 
-// Tenant routes require a separate approval flag and a read-only database preflight before the listener opens.
+// Tenant routes require a separate approval flag and a read-only dialect-specific database preflight before the listener opens.
 assertTenantCutoverReady(process.env);
 
 const app = express();
