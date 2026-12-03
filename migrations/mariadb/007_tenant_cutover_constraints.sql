@@ -1,4 +1,6 @@
 -- Tenant cutover constraints for MariaDB.
+-- Reference DDL only: migrate-mariadb.js applies this migration through metadata-aware,
+-- resumable checks. Do not execute this file directly; MariaDB DDL is not transactional.
 -- This migration runs only after 001-006 on an explicitly provisioned disposable/staging DB.
 -- Enforce company ownership at the database layer and scope vehicle plates by company.
 
