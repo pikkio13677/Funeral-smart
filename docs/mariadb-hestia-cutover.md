@@ -123,3 +123,16 @@ Il test `test/mariadb-marketplace.integration.test.js` verifica il provisioning 
 - Il portale imprese applicativo (`provider-portal-routes.js` e `provider-portal-invitation-routes.js`) è ancora PostgreSQL-specifico e non è ancora montato sulla runtime MariaDB. Lo schema è una base, non un portale già collaudato.
 - `server.js` continua intenzionalmente a creare un `pg.Pool`; `npm start` esegue ancora `migrate.js` PostgreSQL. Non cambiare questo avvio finché auth/sessioni/MFA, tenant context, provider portal, preflight e pannelli legacy non sono stati verificati con un'unica source of truth.
 - Il runner MariaDB attuale consente solo loopback e database `_test`/`_staging`; non è ancora configurato per una connessione remota a Hestia. Nessuna credenziale o connessione persistente è stata usata.
+
+
+## Aggiornamento revisione sicurezza e avvio — 3 dicembre 2026
+
+La PR #121 contiene ora un wiring MariaDB sperimentale in `server.js` e `run-start-migrations.js`; le note precedenti che affermavano che non esistesse alcun ramo di avvio MariaDB sono superate. Questo non significa che il runtime sia pronto per Hestia o per il multi-tenant:
+
+- `mariadb-runtime.js` continua intenzionalmente ad accettare soltanto connessioni loopback e database con suffisso `_test` o `_staging`; non è consentita una connessione remota o a un database di produzione.
+- Il preflight completo `tenant-cutover-readiness.js` è ancora PostgreSQL-specifico. Ora rifiuta esplicitamente un pool MariaDB prima di eseguire query di catalogo PostgreSQL. Il test dedicato conferma che il controllo non esegue query sul database MariaDB.
+- Di conseguenza l'avvio MariaDB con `ENABLE_MULTI_TENANT=true` resta bloccato in modo intenzionale. Manca ancora un preflight MariaDB equivalente e il relativo test di avvio HTTP su database usa-e-getta.
+- Il provisioning del primo accesso delle imprese, sia PostgreSQL sia MariaDB, richiede ora un grant `platform_access` attivo con ruolo `owner` e MFA. Il solo `app_users.role = 'admin'` o `platform_owner` non concede più questo privilegio.
+- I test di regressione verificano account admin legacy senza grant, owner senza MFA e owner attivo con MFA per entrambi i dialetti.
+
+La CI della PR deve risultare verde prima di considerare conclusa questa correzione. Restano necessari il preflight MariaDB completo, i test browser/E2E, backup e restore, il collaudo Hestia, la revisione privacy/legal e una decisione architetturale esplicita. Nessun cutover, merge o deploy è autorizzato da questo aggiornamento.
