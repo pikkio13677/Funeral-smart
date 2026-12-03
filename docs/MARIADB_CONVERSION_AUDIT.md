@@ -36,3 +36,10 @@ Le osservazioni sopra descrivono la baseline PostgreSQL/staging e non fotografan
 Il provisioning iniziale del portale imprese è stato inoltre corretto su entrambi i dialetti: richiede un grant `platform_access` attivo con ruolo `owner` e MFA, non il ruolo legacy `app_users.role`. La suite di regressione include casi negativi e positivi per PostgreSQL e MariaDB.
 
 Questa PR resta sperimentale e non autorizza cutover, deploy o connessioni Hestia. Prima di ogni decisione servono CI verde sul commit finale, preflight MariaDB completo, avvio HTTP end-to-end su DB usa-e-getta, test browser/staging, backup/restore verificato, revisione privacy/legal e scelta formale del runtime da supportare.
+
+
+## MariaDB tenant cutover preflight — implementazione sperimentale
+
+Il ramo include ora un preflight MariaDB read-only separato, selezionato dal dispatcher comune. Verifica tabelle/colonne, InnoDB, controlli FK/CHECK attivi, `company_id NOT NULL`, FK composte, indici univoci tenant-scoped, assenza di unicità globale legacy, dati orfani e relazioni cross-company, vincolo `platform_owner`, bootstrap singleton e membership degli utenti attivi. La migrazione 007 aggiunge FK `company_id` verso `companies` per tutte le nove tabelle tenant e sostituisce l'indice globale targa con `(company_id, plate)`. Un test d'integrazione esegue il preflight sul database MariaDB 11.4 disposable in CI.
+
+Non rimuovere i guardrail runtime: loopback e database `_test`/`_staging` restano obbligatori. L'implementazione non autorizza cutover Hestia o produzione e deve ancora superare la CI aggiornata e la review tecnica.
