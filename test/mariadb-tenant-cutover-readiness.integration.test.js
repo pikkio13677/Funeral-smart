@@ -20,9 +20,16 @@ test('MariaDB tenant preflight accepts the fully migrated disposable schema with
   });
 
   try {
-    const before = await runtime.adapter.query('SELECT COUNT(*) AS count FROM schema_migrations');
-    const result = await assertTenantSchemaReady(runtime.adapter);
-    const after = await runtime.adapter.query('SELECT COUNT(*) AS count FROM schema_migrations');
+    const statements = [];
+    const readOnlyPool = {
+      dialect: 'mariadb',
+      async query(sql, params) {
+        statements.push(sql);
+        assert.match(sql.trim(), /^SELECT\\b/i, 'tenant preflight must remain read-only');
+        return runtime.adapter.query(sql, params);
+      }
+    };
+    const result = await assertTenantSchemaReady(readOnlyPool);
 
     assert.equal(result.ready, true);
     assert.equal(result.dialect, 'mariadb');
@@ -31,7 +38,7 @@ test('MariaDB tenant preflight accepts the fully migrated disposable schema with
     assert.equal(result.checkedUniqueIndexes, 4);
     assert.equal(result.checkedTenantRows, 9);
     assert.equal(result.checkedRelations, 8);
-    assert.equal(Number(after.rows[0].count), Number(before.rows[0].count));
+    assert.ok(statements.length > 10, 'preflight must inspect the full schema and data invariants');
   } finally {
     await runtime.close();
   }
