@@ -40,6 +40,8 @@ jobs:
         run: node migrate-mariadb.js
       - name: Verify MariaDB migrations are idempotent on a second run
         run: node migrate-mariadb.js
+      - name: Verify MariaDB tenant migration recovers from partial DDL
+        run: node --test --test-concurrency=1 --test-reporter=spec test/mariadb-tenant-migration-recovery.integration.test.js
       - name: Isolate provider portal concurrency integration test
         run: timeout 45s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal.integration.test.js
       - name: Isolate provider portal security guards
