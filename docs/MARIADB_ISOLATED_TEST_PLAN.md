@@ -53,3 +53,17 @@ Dal 3 dicembre 2026 la workflow MariaDB isolated integration esegue anche `scrip
 Esito verificato sul commit `f78d08a0f78dc4aaabce88d43874f84d8219a888`: **32 tabelle e riga fixture ripristinate correttamente**. I workflow MariaDB isolated integration, multi-tenant branch checks ed email notification tests sono SUCCESS.
 
 Questo dimostra un round-trip tecnico su un database usa-e-getta, non prova ancora backup cifrato, conservazione off-site, restore da backup di produzione, RPO/RTO, procedure operative Hestia o disaster recovery. Nessun backup o restore di un database persistente è stato eseguito.
+
+
+## Browser smoke test — 3 dicembre 2026
+
+Aggiunto `scripts/browser-smoke.playwright.cjs`, eseguito nella workflow MariaDB isolated integration con Chromium headless installato nel runner effimero CI. Il test avvia un server statico locale limitato ai due HTML e intercetta le API con risposte mock; non usa account, dati, email o servizi reali.
+
+Esiti verificati sul commit `0a147cffc6229565aa1bb97e6752c8ccf0e148a1`:
+1. Portale pubblico: prepara il testo richiesta, controlla il recapito email/telefono, richiede il consenso privacy e invia a un endpoint mock.
+2. Portale impresa amministratore: dashboard, permessi, dettaglio con recapiti oscurati prima dell'accettazione e interazione di accettazione con motivazione.
+3. Portale collaboratore: nasconde correttamente gestione team, registro attività e analytics non autorizzati.
+
+**Esito:** 3 scenari browser superati. Anche i workflow MariaDB isolated integration, multi-tenant branch checks ed email notification tests sono SUCCESS; la suite Node continua a essere eseguita nello stesso job.
+
+Limite esplicito: è un collaudo browser della UI con API simulate, non un E2E browser collegato a un backend MariaDB reale e non una prova sullo staging Render. La copertura API reale resta affidata ai test HTTP/integration MariaDB su database usa-e-getta. Il test browser non invia email e non modifica dati persistenti.
