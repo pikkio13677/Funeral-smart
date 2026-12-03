@@ -80,6 +80,12 @@ jobs:
         with:
           node-version: 20
       - run: npm install
+      - name: Install isolated Playwright browser tooling
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run browser smoke tests for public and provider portals
+        run: node scripts/browser-smoke.playwright.cjs
       - name: Run syntax and unit test suites
         run: |
           npm run check
