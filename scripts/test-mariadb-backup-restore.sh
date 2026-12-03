@@ -10,6 +10,8 @@ set -euo pipefail
 
 case "$MARIADB_HOST" in 127.0.0.1|localhost|::1) ;; *) echo "Safety stop: backup/restore test requires loopback." >&2; exit 1 ;; esac
 case "$MARIADB_DATABASE" in *_test) ;; *) echo "Safety stop: source database must end in _test." >&2; exit 1 ;; esac
+case "$MARIADB_DATABASE" in *[!a-zA-Z0-9_]*) echo "Invalid source database name." >&2; exit 1 ;; esac
+if [ "${#MARIADB_DATABASE}" -gt 64 ]; then echo "Source database name is too long." >&2; exit 1; fi
 case "$MARIADB_USER" in root) echo "Safety stop: use a dedicated test database user." >&2; exit 1 ;; esac
 command -v mariadb >/dev/null
 command -v mariadb-dump >/dev/null
@@ -37,7 +39,7 @@ MYSQL_PWD="$MARIADB_PASSWORD" mariadb --protocol=tcp -h "$MARIADB_HOST" -P "$MAR
 
 BACKUP_FILE="$WORK_DIR/funeral-smart.sql"
 MYSQL_PWD="$MARIADB_PASSWORD" mariadb-dump --protocol=tcp -h "$MARIADB_HOST" -P "$MARIADB_PORT" -u "$MARIADB_USER" \
-  --single-transaction --skip-lock-tables --routines --triggers --hex-blob "$MARIADB_DATABASE" > "$BACKUP_FILE"
+  --single-transaction --skip-lock-tables --triggers --hex-blob "$MARIADB_DATABASE" > "$BACKUP_FILE"
 test -s "$BACKUP_FILE"
 
 MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb --protocol=tcp -h "$MARIADB_HOST" -P "$MARIADB_PORT" -u root \
