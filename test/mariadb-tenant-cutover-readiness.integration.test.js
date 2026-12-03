@@ -25,7 +25,7 @@ test('MariaDB tenant preflight accepts the fully migrated disposable schema with
       dialect: 'mariadb',
       async query(sql, params) {
         statements.push(sql);
-        assert.match(sql.trim(), /^SELECT\\b/i, 'tenant preflight must remain read-only');
+        assert.match(sql.trim(), /^SELECT\b/i, 'tenant preflight must remain read-only');
         return runtime.adapter.query(sql, params);
       }
     };
