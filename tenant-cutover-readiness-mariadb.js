@@ -45,12 +45,19 @@ async function assertMariaDbTenantSchemaReady(pool) {
   }
 
   const tableResult = await pool.query(
-    'SELECT TABLE_NAME AS tableName FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = \'BASE TABLE\' AND TABLE_NAME IN (' + placeholders(REQUIRED_SCHEMA_TABLES.length) + ')',
+    'SELECT TABLE_NAME AS tableName, ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = \'BASE TABLE\' AND TABLE_NAME IN (' + placeholders(REQUIRED_SCHEMA_TABLES.length) + ')',
     REQUIRED_SCHEMA_TABLES
   );
   const foundTables = new Set(tableResult.rows.map(row => row.tableName));
   const missingTables = REQUIRED_SCHEMA_TABLES.filter(name => !foundTables.has(name));
   if (missingTables.length) throw new Error('Tenant cutover blocked: MariaDB tables missing: ' + missingTables.join(', '));
+  const nonInnoDbTables = tableResult.rows.filter(row => String(row.engine || '').toLowerCase() !== 'innodb').map(row => row.tableName);
+  if (nonInnoDbTables.length) throw new Error('Tenant cutover blocked: MariaDB tenant tables must use InnoDB: ' + nonInnoDbTables.join(', '));
+
+  const integritySettings = await pool.query('SELECT @@foreign_key_checks AS foreignKeyChecks, @@check_constraint_checks AS checkConstraintChecks');
+  if (Number(integritySettings.rows[0]?.foreignKeyChecks) !== 1 || Number(integritySettings.rows[0]?.checkConstraintChecks) !== 1) {
+    throw new Error('Tenant cutover blocked: MariaDB foreign_key_checks and check_constraint_checks must both be enabled.');
+  }
 
   const columnPairs = REQUIRED_COLUMNS.map(([table, column]) => '(TABLE_NAME = ? AND COLUMN_NAME = ?)');
   const columnValues = REQUIRED_COLUMNS.flat();
