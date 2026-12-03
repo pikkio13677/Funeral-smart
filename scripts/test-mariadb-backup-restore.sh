@@ -22,7 +22,7 @@ WORK_DIR="$(mktemp -d)"
 FIXTURE_COMPANY_ID=""
 cleanup() {
   MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb --protocol=tcp -h "$MARIADB_HOST" -P "$MARIADB_PORT" -u root \
-    -e "DROP DATABASE IF EXISTS `$RESTORE_DATABASE`" >/dev/null 2>&1 || true
+    -e "DROP DATABASE IF EXISTS $RESTORE_DATABASE" >/dev/null 2>&1 || true
   if [ -n "$FIXTURE_COMPANY_ID" ]; then
     MYSQL_PWD="$MARIADB_PASSWORD" mariadb --protocol=tcp -h "$MARIADB_HOST" -P "$MARIADB_PORT" -u "$MARIADB_USER" "$MARIADB_DATABASE" \
       -e "DELETE FROM customers WHERE company_id='$FIXTURE_COMPANY_ID'; DELETE FROM companies WHERE id='$FIXTURE_COMPANY_ID'" >/dev/null 2>&1 || true
@@ -41,7 +41,7 @@ MYSQL_PWD="$MARIADB_PASSWORD" mariadb-dump --protocol=tcp -h "$MARIADB_HOST" -P 
 test -s "$BACKUP_FILE"
 
 MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb --protocol=tcp -h "$MARIADB_HOST" -P "$MARIADB_PORT" -u root \
-  -e "CREATE DATABASE `$RESTORE_DATABASE` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+  -e "CREATE DATABASE $RESTORE_DATABASE CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb --protocol=tcp -h "$MARIADB_HOST" -P "$MARIADB_PORT" -u root "$RESTORE_DATABASE" < "$BACKUP_FILE"
 
 SOURCE_TABLES="$(MYSQL_PWD="$MARIADB_PASSWORD" mariadb --protocol=tcp -h "$MARIADB_HOST" -P "$MARIADB_PORT" -u "$MARIADB_USER" "$MARIADB_DATABASE" --batch --skip-column-names -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$MARIADB_DATABASE' AND table_type='BASE TABLE'")"
