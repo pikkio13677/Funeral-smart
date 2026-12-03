@@ -31,7 +31,8 @@ const MARIADB_FOREIGN_KEY_NAMES = Object.freeze({
   fk_tasks_company_staff: 'fk_tasks_staff_same_company',
   fk_invoices_company_case: 'fk_invoices_case_same_company',
   fk_invoices_company_customer: 'fk_invoices_customer_same_company',
-  fk_payments_company_invoice: 'fk_payments_invoice_same_company'
+  fk_payments_company_invoice: 'fk_payments_invoice_same_company',
+  fk_company_invitations_inviter_membership: 'fk_company_invitations_inviter'
 });
 
 const MARIADB_UNIQUE_INDEX_NAMES = Object.freeze({
