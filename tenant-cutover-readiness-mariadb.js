@@ -83,6 +83,7 @@ async function assertMariaDbTenantSchemaReady(pool) {
   const actualForeignKeys = groupByConstraint(foreignKeyResult.rows);
   const missingForeignKeys = REQUIRED_FOREIGN_KEYS.filter(required => !actualForeignKeys.some(actual =>
     actual[0].tableName === required.table &&
+    actual[0].constraintName === required.name &&
     actual.map(row => row.columnName).join(',') === required.localColumns.join(',') &&
     actual[0].referencedTable === required.referencedTable &&
     actual.map(row => row.referencedColumn).join(',') === required.referencedColumns.join(',') &&
@@ -110,19 +111,22 @@ async function assertMariaDbTenantSchemaReady(pool) {
   }
 
   const indexResult = await pool.query(
-    'SELECT TABLE_NAME AS tableName, INDEX_NAME AS indexName, NON_UNIQUE AS nonUnique, SEQ_IN_INDEX AS sequenceNumber, COLUMN_NAME AS columnName FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX'
+    'SELECT TABLE_NAME AS tableName, INDEX_NAME AS indexName, NON_UNIQUE AS nonUnique, SEQ_IN_INDEX AS sequenceNumber, COLUMN_NAME AS columnName, SUB_PART AS subPart FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX'
   );
   const indexes = new Map();
   for (const row of indexResult.rows) {
     const key = row.tableName + '.' + row.indexName;
-    if (!indexes.has(key)) indexes.set(key, { tableName: row.tableName, indexName: row.indexName, unique: Number(row.nonUnique) === 0, columns: [] });
+    if (!indexes.has(key)) indexes.set(key, { tableName: row.tableName, indexName: row.indexName, unique: Number(row.nonUnique) === 0, columns: [], subParts: [] });
     indexes.get(key).columns.push(row.columnName);
+    indexes.get(key).subParts.push(row.subPart == null ? null : Number(row.subPart));
   }
   const actualIndexes = [...indexes.values()];
   const missingUniqueIndexes = REQUIRED_UNIQUE_INDEXES.filter(required => !actualIndexes.some(index =>
     index.tableName === required.table &&
+    index.indexName === required.name &&
     index.unique &&
-    index.columns.join(',') === required.keyColumns.replace(/[()\s]/g, '')
+    index.columns.join(',') === required.keyColumns.replace(/[()\s]/g, '') &&
+    index.subParts.every(part => part === null)
   ));
   if (missingUniqueIndexes.length) {
     throw new Error('Tenant cutover blocked: MariaDB company-scoped unique indexes missing: ' + missingUniqueIndexes.map(item => item.name).join(', '));
