@@ -116,7 +116,7 @@ async function main() {
       assert.match(await page.locator('#detail-body').innerText(), /Visibile solo dopo accettazione/);
       await page.getByRole('button', { name: 'Chiudi' }).click();
 
-      await page.getByRole('button', { name: 'Accetta' }).click();
+      await page.getByRole('button', { name: 'Accetta', exact: true }).click();
       await page.locator('#response').waitFor({ state: 'visible' });
       await page.locator('#reason').fill('La richiesta è stata presa in carico dal nostro ufficio.');
       await page.locator('#confirm').click();
