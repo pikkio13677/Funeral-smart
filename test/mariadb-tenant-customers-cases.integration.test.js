@@ -72,6 +72,8 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
 
     const companyA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const companyB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    await pool.query('INSERT INTO companies (id, legal_name) VALUES (?, ?), (?, ?)', [companyA, 'Impresa test A', companyB, 'Impresa test B']);
+
     const customerA = '11111111-1111-4111-8111-111111111111';
     const customerB = '22222222-2222-4222-8222-222222222222';
     const caseA = '33333333-3333-4333-8333-333333333333';
@@ -267,6 +269,11 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     assert.equal(vehicleResponse.statusCode, 201);
     assert.equal(vehicleResponse.body.data.plate, 'FS-TEST-01');
 
+    await pool.query(
+      'INSERT INTO vehicles (id, company_id, plate, make_model) VALUES (?, ?, ?, ?)',
+      ['aaaaaaaa-2222-4222-8222-222222222222', companyB, 'FS-TEST-01', 'Mezzo demo B']
+    );
+
     const vehicleStatus = mockResponse();
     await routeHandler(staffVehicleRouter, '/vehicles/:id/status', 'patch')({
       tenant, params: { id: vehicleResponse.body.data.id }, body: { status: 'maintenance' }
@@ -388,6 +395,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
       await pool.query('DELETE FROM ' + table).catch(() => {});
     }
+    await pool.query('DELETE FROM companies WHERE id IN (?, ?)', [companyA, companyB]).catch(() => {});
     await pool.end();
   }
 });
