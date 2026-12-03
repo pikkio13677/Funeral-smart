@@ -114,7 +114,7 @@ test('uses the configured session cookie name when selecting a company', async (
     async query(sql, args) {
       if (sql === 'BEGIN' || sql === 'COMMIT') return { rowCount: null, rows: [] };
       if (/SELECT id/.test(sql)) { receivedArgs = args; return { rowCount: 1, rows: [{ id: 'session-custom' }] }; }
-      if (/SELECT m\\.id/.test(sql)) return { rowCount: 1, rows: [{ membershipId: 'member-custom', companyId: '44444444-4444-4444-8444-444444444444', role: 'admin', legalName: 'Impresa Custom' }] };
+      if (/SELECT m\.id/.test(sql)) return { rowCount: 1, rows: [{ membershipId: 'member-custom', companyId: '44444444-4444-4444-8444-444444444444', role: 'admin', legalName: 'Impresa Custom' }] };
       if (/UPDATE app_sessions/.test(sql)) return { rowCount: 1, rows: [] };
       throw new Error('Unexpected query: ' + sql);
     },
@@ -216,9 +216,9 @@ test('MariaDB lists only active companies belonging to the authenticated user', 
   const router = createCompanyContextRouter({
     dialect: 'mariadb',
     query: async (sql, args) => {
-      assert.match(sql, /m\\.status = 'active'/);
-      assert.match(sql, /c\\.status = 'active'/);
-      assert.match(sql, /m\\.user_id = \\?/);
+      assert.match(sql, /m\.status = 'active'/);
+      assert.match(sql, /c\.status = 'active'/);
+      assert.match(sql, /m\.user_id = \\?/);
       received = args;
       return { rowCount: 1, rows: [{ id: 'company-maria', legalName: 'Impresa Maria', membershipId: 'member-maria', role: 'admin' }] };
     },
@@ -241,7 +241,7 @@ test('MariaDB selects the active company inside a database transaction bound to 
         async query(sql, args) {
           calls.push({ sql, args });
           if (/SELECT id FROM app_sessions/.test(sql)) return { rowCount: 1, rows: [{ id: 'session-maria' }] };
-          if (/SELECT m\\.id AS membershipId/.test(sql)) return { rowCount: 1, rows: [{ membershipId: 'member-maria', companyId: '22222222-2222-4222-8222-222222222222', role: 'manager', legalName: 'Impresa Maria' }] };
+          if (/SELECT m\.id AS membershipId/.test(sql)) return { rowCount: 1, rows: [{ membershipId: 'member-maria', companyId: '22222222-2222-4222-8222-222222222222', role: 'manager', legalName: 'Impresa Maria' }] };
           if (/UPDATE app_sessions/.test(sql)) return { rowCount: 1, rows: [] };
           throw new Error('Unexpected MariaDB query: ' + sql);
         }
@@ -272,7 +272,7 @@ test('MariaDB refuses a company selection when the user has no active membership
       async query(sql) {
         calls.push(sql);
         if (/SELECT id FROM app_sessions/.test(sql)) return { rowCount: 1, rows: [{ id: 'session-maria' }] };
-        if (/SELECT m\\.id AS membershipId/.test(sql)) return { rowCount: 0, rows: [] };
+        if (/SELECT m\.id AS membershipId/.test(sql)) return { rowCount: 0, rows: [] };
         throw new Error('Session must not be updated for a non-member.');
       }
     })
