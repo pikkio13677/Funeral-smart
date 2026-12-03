@@ -14,6 +14,31 @@ const REQUIRED_SCHEMA_TABLES = Object.freeze([
   ...TENANT_TABLES
 ]);
 
+const MARIADB_FOREIGN_KEY_NAMES = Object.freeze({
+  customers_company_id_fkey: 'fk_customers_company_id',
+  funeral_cases_company_id_fkey: 'fk_funeral_cases_company_id',
+  staff_company_id_fkey: 'fk_staff_company_id',
+  vehicles_company_id_fkey: 'fk_vehicles_company_id',
+  inventory_items_company_id_fkey: 'fk_inventory_items_company_id',
+  stock_movements_company_id_fkey: 'fk_stock_movements_company_id',
+  tasks_company_id_fkey: 'fk_tasks_company_id',
+  invoices_company_id_fkey: 'fk_invoices_company_id',
+  payments_company_id_fkey: 'fk_payments_company_id',
+  fk_funeral_cases_company_customer: 'fk_funeral_cases_customer_same_company',
+  fk_stock_movements_company_item: 'fk_stock_movements_item_same_company',
+  fk_stock_movements_company_case: 'fk_stock_movements_case_same_company',
+  fk_tasks_company_case: 'fk_tasks_case_same_company',
+  fk_tasks_company_staff: 'fk_tasks_staff_same_company',
+  fk_invoices_company_case: 'fk_invoices_case_same_company',
+  fk_invoices_company_customer: 'fk_invoices_customer_same_company',
+  fk_payments_company_invoice: 'fk_payments_invoice_same_company'
+});
+
+const MARIADB_UNIQUE_INDEX_NAMES = Object.freeze({
+  uq_inventory_items_company_sku: 'uq_inventory_company_sku',
+  uq_invoices_company_invoice_number: 'uq_invoices_company_number'
+});
+
 const RELATION_CHECKS = Object.freeze([
   ['funeral_cases.customer_id', 'SELECT COUNT(*) AS count FROM funeral_cases c JOIN customers p ON p.id=c.customer_id WHERE c.company_id <> p.company_id'],
   ['stock_movements.item_id', 'SELECT COUNT(*) AS count FROM stock_movements c JOIN inventory_items p ON p.id=c.item_id WHERE c.company_id <> p.company_id'],
@@ -83,7 +108,7 @@ async function assertMariaDbTenantSchemaReady(pool) {
   const actualForeignKeys = groupByConstraint(foreignKeyResult.rows);
   const missingForeignKeys = REQUIRED_FOREIGN_KEYS.filter(required => !actualForeignKeys.some(actual =>
     actual[0].tableName === required.table &&
-    actual[0].constraintName === required.name &&
+    actual[0].constraintName === (MARIADB_FOREIGN_KEY_NAMES[required.name] || required.name) &&
     actual.map(row => row.columnName).join(',') === required.localColumns.join(',') &&
     actual[0].referencedTable === required.referencedTable &&
     actual.map(row => row.referencedColumn).join(',') === required.referencedColumns.join(',') &&
@@ -123,7 +148,7 @@ async function assertMariaDbTenantSchemaReady(pool) {
   const actualIndexes = [...indexes.values()];
   const missingUniqueIndexes = REQUIRED_UNIQUE_INDEXES.filter(required => !actualIndexes.some(index =>
     index.tableName === required.table &&
-    index.indexName === required.name &&
+    index.indexName === (MARIADB_UNIQUE_INDEX_NAMES[required.name] || required.name) &&
     index.unique &&
     index.columns.join(',') === required.keyColumns.replace(/[()\s]/g, '') &&
     index.subParts.every(part => part === null)
@@ -191,3 +216,6 @@ async function assertMariaDbTenantSchemaReady(pool) {
 module.exports = assertMariaDbTenantSchemaReady;
 module.exports.RELATION_CHECKS = RELATION_CHECKS;
 module.exports.REQUIRED_SCHEMA_TABLES = REQUIRED_SCHEMA_TABLES;
+
+module.exports.MARIADB_FOREIGN_KEY_NAMES = MARIADB_FOREIGN_KEY_NAMES;
+module.exports.MARIADB_UNIQUE_INDEX_NAMES = MARIADB_UNIQUE_INDEX_NAMES;
