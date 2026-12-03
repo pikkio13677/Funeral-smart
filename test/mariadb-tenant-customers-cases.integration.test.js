@@ -59,6 +59,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
 
   const companyA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const companyB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const companyC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 
   try {
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
@@ -67,7 +68,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
       });
     }
 
-    await pool.query('INSERT INTO companies (id, legal_name) VALUES (?, ?), (?, ?)', [companyA, 'Impresa test A', companyB, 'Impresa test B']);
+    await pool.query('INSERT INTO companies (id, legal_name) VALUES (?, ?), (?, ?), (?, ?)', [companyA, 'Impresa test A', companyB, 'Impresa test B', companyC, 'Impresa test C vuota']);
 
     const customerA = '11111111-1111-4111-8111-111111111111';
     const customerB = '22222222-2222-4222-8222-222222222222';
@@ -336,6 +337,18 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     assert.equal(Number(dashboardResponse.body.data.lowStock), 2);
     assert.equal(Number(dashboardResponse.body.data.openTasks), 1);
 
+    const emptyDashboardResponse = mockResponse();
+    await routeHandler(dashboardRouter, '/dashboard', 'get')({
+      tenant: { ...tenant, companyId: companyC }
+    }, emptyDashboardResponse, error => { throw error; });
+    assert.equal(Number(emptyDashboardResponse.body.data.cases.total), 0);
+    assert.equal(Number(emptyDashboardResponse.body.data.cases.active), 0);
+    assert.equal(Number(emptyDashboardResponse.body.data.vehicles.total), 0);
+    assert.equal(Number(emptyDashboardResponse.body.data.vehicles.available), 0);
+    assert.equal(Number(emptyDashboardResponse.body.data.lowStock), 0);
+    assert.equal(Number(emptyDashboardResponse.body.data.openTasks), 0);
+    assert.equal(Number(emptyDashboardResponse.body.data.outstandingEuro), 0);
+
     const invoiceRouter = createTenantInvoicesPaymentsRouter(adapter);
     const invoiceResponse = mockResponse();
     await routeHandler(invoiceRouter, '/invoices', 'post')({
@@ -390,7 +403,7 @@ test('MariaDB tenant customers/cases schema enforces company boundaries', { skip
     for (const table of ['payments','invoices','tasks','stock_movements','inventory_items','vehicles','staff','funeral_cases','customers']) {
       await pool.query('DELETE FROM ' + table).catch(() => {});
     }
-    await pool.query('DELETE FROM companies WHERE id IN (?, ?)', [companyA, companyB]).catch(() => {});
+    await pool.query('DELETE FROM companies WHERE id IN (?, ?, ?)', [companyA, companyB, companyC]).catch(() => {});
     await pool.end();
   }
 });
