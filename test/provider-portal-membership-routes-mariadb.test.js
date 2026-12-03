@@ -14,11 +14,12 @@ async function withServer(pool,fn,role='provider_admin'){
  const server=http.createServer(app); await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  try{await fn('http://127.0.0.1:'+server.address().port);}finally{await new Promise(resolve=>server.close(resolve));}
 }
-function fakePool({adminCount=2,memberRole='provider_operator',memberStatus='active',missing=false}={}){
+function fakePool({adminCount=2,memberRole='provider_operator',memberStatus='active',missing=false,providerVerified=true}={}){
  const calls=[];
  const pool={dialect:'mariadb',calls,
   async query(sql,args){calls.push({sql,args});if(/FROM provider_user_access access/.test(sql))return {rowCount:1,rows:[{providerId:PROVIDER,role:pool.contextRole||'provider_admin',businessName:'Impresa'}]};return {rowCount:0,rows:[]};},
   async transaction(work){return work({async query(sql,args){calls.push({sql,args});
+   if(/FROM providers WHERE id/.test(sql))return providerVerified?{rowCount:1,rows:[{id:PROVIDER}]}:{rowCount:0,rows:[]};
    if(/FROM provider_user_access WHERE id/.test(sql))return missing?{rowCount:0,rows:[]}:{rowCount:1,rows:[{id:ACCESS,userId:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',role:memberRole,status:memberStatus}]};
    if(/COUNT\(\*\) AS adminCount/.test(sql))return {rowCount:1,rows:[{adminCount}]};
    return {rowCount:1,rows:[]};
@@ -91,4 +92,16 @@ test('role changes reject a membership belonging to another provider without mut
   assert.deepEqual(lookup.args,[ACCESS,PROVIDER]);
   assert.equal(pool.calls.some(x=>/UPDATE provider_user_access/.test(x.sql)),false);
  });
+});
+
+test('membership role changes and revocations fail closed if the provider is no longer verified',async()=>{
+ for(const method of ['PATCH','DELETE']){
+  const pool=fakePool({providerVerified:false,memberRole:'provider_operator'});
+  await withServer(pool,async url=>{
+   const r=await fetch(url+'/portal/members/'+ACCESS+(method==='PATCH'?'/role':''),{method,headers:{'content-type':'application/json'},...(method==='PATCH'?{body:JSON.stringify({role:'provider_admin'})}:{})});
+   assert.equal(r.status,409);
+   assert.match((await r.json()).error,/non è più verificata/);
+   assert.equal(pool.calls.some(x=>/UPDATE provider_user_access/.test(x.sql)),false);
+  });
+ }
 });
