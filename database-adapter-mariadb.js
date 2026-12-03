@@ -2,7 +2,7 @@
 
 /**
  * Explicit MariaDB adapter for isolated conversion work.
- * This module is not wired into server.js or production startup.
+ * Runtime access remains restricted by mariadb-runtime.js to loopback _test/_staging databases.
  */
 function normalizeRow(row) {
   return Object.fromEntries(Object.entries(row).map(([key, value]) => [
