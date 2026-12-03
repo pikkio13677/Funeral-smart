@@ -34,3 +34,19 @@ The current MariaDB portal integration test is a schema smoke test: it inserts b
 7. Only remove the fail-closed mount gate after CI proves full route and invitation integration, and after separate runtime cutover readiness is reviewed.
 
 No production, Hestia, persistent DB, merge or deployment actions were taken.
+
+## Stato aggiornato — 3 dicembre 2026 — PR #121
+
+Le conclusioni e la sequenza sopra sono storiche e si riferiscono alla fase di sola ricognizione. Il branch sperimentale corrente include ora le route MariaDB dedicate e il router composto. Il portale non è più soltanto audit/design.
+
+Copertura effettiva nella CI:
+- route HTTP MariaDB per letture, risposte, inviti, membership, activity e analytics;
+- provider context derivato dall'utente autenticato e fail-closed in caso di membership ambigua;
+- MFA provider_admin, Origin HTTPS e rate limiting;
+- test di scoping provider, email verificata, token monouso/scadenza, revoca e protezione ultimo admin;
+- test di concorrenza per doppia risposta e doppia accettazione invito;
+- test con MariaDB 11.4 usa-e-getta e notifiche email stub.
+
+Ultimo commit codice/test verificato: `893e64f761ae068c78c9480a2b45db3c673079d1`; i workflow MariaDB isolated integration, multi-tenant branch checks ed email notification tests sono SUCCESS. PR #121 resta Draft.
+
+Il gate di montaggio MariaDB richiede `ENABLE_PROVIDER_PORTAL=true`, `ENABLE_MARIADB_PROVIDER_PORTAL_STAGING=true` e `NODE_ENV !== 'production'`. Il runtime è comunque ristretto a loopback e database `_test`/`_staging`. Nessun merge, deploy, Hestia, database persistente o email reale è incluso.
