@@ -1,0 +1,59 @@
+name: MariaDB isolated integration
+
+on:
+  push:
+    branches: ["work/mariadb-conversion-audit"]
+  pull_request:
+    branches: ["staging/neon-external-database"]
+
+permissions:
+  contents: read
+
+jobs:
+  mariadb-public-intake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-root-password
+          MARIADB_DATABASE: funeral_smart_test
+          MARIADB_USER: funeral_test
+          MARIADB_PASSWORD: isolated-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      MARIADB_TEST_URL: mariadb://funeral_test:isolated-test-password@127.0.0.1:3306/funeral_smart_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Apply MariaDB migrations using guarded staging runner
+        run: node migrate-mariadb.js
+      - name: Verify MariaDB migrations are idempotent on a second run
+        run: node migrate-mariadb.js
+      - name: Isolate provider portal concurrency integration test
+        run: timeout 45s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal.integration.test.js
+      - name: Run MariaDB runtime and integration tests against disposable service
+        run: node --test --test-concurrency=1 test/mariadb-runtime.test.js test/mariadb-identity.test.js test/mariadb-auth.integration.test.js test/mariadb-tenant-company-admin.test.js test/mariadb-tenant-invitations.test.js test/mariadb-marketplace.integration.test.js test/mariadb-provider-portal.integration.test.js test/mariadb-platform-company.integration.test.js test/mariadb-platform-marketplace.integration.test.js test/mariadb-public-intake.integration.test.js test/mariadb-tenant-customers-cases.integration.test.js
+
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Run syntax and unit test suites
+        run: |
+          npm run check
+          npm test

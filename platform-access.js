@@ -3,7 +3,11 @@
 // Platform privileges are independent from app_users.role and tenant membership roles.
 module.exports = function createPlatformAccess(pool) {
   if (!pool || typeof pool.query !== 'function') {
-    throw new TypeError('A PostgreSQL-compatible pool is required.');
+    throw new TypeError('A PostgreSQL or MariaDB database adapter is required.');
+  }
+  const maria = pool.dialect === 'mariadb';
+  if (!maria && pool.dialect && pool.dialect !== 'postgres') {
+    throw new TypeError('Unsupported database dialect for platform access.');
   }
 
   function requirePlatformRole(...allowedRoles) {
@@ -19,11 +23,16 @@ module.exports = function createPlatformAccess(pool) {
 
       try {
         const result = await pool.query(
-          'SELECT pa.role, (u.totp_enabled_at IS NOT NULL) AS "mfaEnabled" ' +
-          'FROM platform_access pa JOIN app_users u ON u.id = pa.user_id ' +
-          'WHERE pa.user_id = $1 AND pa.status = \'active\' AND u.active = TRUE ' +
-          'AND pa.role = ANY($2::varchar[])',
-          [req.user.id, roles]
+          maria
+            ? 'SELECT pa.role, (u.totp_enabled_at IS NOT NULL) AS mfaEnabled ' +
+              'FROM platform_access pa JOIN app_users u ON u.id = pa.user_id ' +
+              'WHERE pa.user_id = ? AND pa.status = \'active\' AND u.active = TRUE ' +
+              'AND pa.role IN (' + roles.map(() => '?').join(',') + ')'
+            : 'SELECT pa.role, (u.totp_enabled_at IS NOT NULL) AS "mfaEnabled" ' +
+              'FROM platform_access pa JOIN app_users u ON u.id = pa.user_id ' +
+              'WHERE pa.user_id = $1 AND pa.status = \'active\' AND u.active = TRUE ' +
+              'AND pa.role = ANY($2::varchar[])',
+          maria ? [req.user.id, ...roles] : [req.user.id, roles]
         );
 
         if (!result.rowCount) {

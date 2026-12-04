@@ -35,7 +35,10 @@ function mountApiRouters({ app, pool, auth, emailNotifications, env = process.en
 
   // Provider marketplace access is separately gated; it is never enabled by tenant cutover.
   let providerPortal = null;
-  if (env.ENABLE_PROVIDER_PORTAL === 'true') {
+  if (env.ENABLE_PROVIDER_PORTAL === 'true' && pool.dialect === 'mariadb') {
+    // The provider portal routes are still PostgreSQL-specific; fail closed rather than mount them on MariaDB.
+    providerPortal = { enabled: false, reason: 'MariaDB provider portal routes are not yet converted.' };
+  } else if (env.ENABLE_PROVIDER_PORTAL === 'true') {
     const passThrough = (_req, _res, next) => next();
     const providerApi = express.Router();
     providerApi.use(auth.authenticate);
@@ -92,6 +95,22 @@ function mountApiRouters({ app, pool, auth, emailNotifications, env = process.en
   }
 
   if (!multiTenantEnabled) {
+    // MariaDB staging can expose the independently protected platform console
+    // without enabling tenant cutover. Tenant APIs remain gated separately.
+    if (pool.dialect === 'mariadb') {
+      const platformAccess = createPlatformAccess(pool);
+      const platformRouter = createPlatformCompanyRouter(pool, {
+        authenticate: auth.authenticate,
+        requirePlatformRole: platformAccess.requirePlatformRole
+      });
+      app.use('/api/v1/platform', platformRouter);
+      const marketplaceRouter = createPlatformMarketplaceRouter(pool, {
+        authenticate: auth.authenticate,
+        requirePlatformRole: platformAccess.requirePlatformRole
+      });
+      app.use('/api/v1/platform', marketplaceRouter);
+      return { multiTenantEnabled: false, authRouter, providerPortal, platformRouter, marketplaceRouter };
+    }
     return { multiTenantEnabled: false, authRouter, providerPortal };
   }
 

@@ -89,3 +89,75 @@ test('tenant mode blocks URL-encoded global user administration paths', () => {
   }, () => assert.fail('encoded global user route should be blocked'));
   assert.equal(statusCode, 404);
 });
+
+test('MariaDB staging mounts the platform console without enabling tenant cutover and keeps unconverted provider portal disabled', () => {
+  const mounts = [];
+  const app = { use(path, ...handlers) { mounts.push({ path, handlers }); } };
+  const pool = {
+    dialect: 'mariadb',
+    async query() { return { rowCount: 0, rows: [] }; },
+    async transaction(work) { return work({ query: this.query }); }
+  };
+  const auth = { router: express.Router(), authenticate(_req,_res,next){next();}, authorize(_req,_res,next){next();} };
+  const result = mountApiRouters({
+    app,pool,auth,rateLimit:()=> (_req,_res,next)=>next(),
+    emailNotifications:{},
+    env:{ENABLE_MULTI_TENANT:'false',ENABLE_PROVIDER_PORTAL:'true',PUBLIC_APP_URL:'https://example.invalid'}
+  });
+  assert.equal(result.multiTenantEnabled,false);
+  assert.equal(result.providerPortal.enabled,false);
+  assert.equal(mounts.filter(x=>x.path==='/api/v1/platform').length,2);
+  assert.ok(result.platformRouter);
+  assert.ok(result.marketplaceRouter);
+  assert.equal(mounts.some(x=>x.path==='/api/v1/provider-portal'),false);
+});
+
+
+test('PostgreSQL provider portal mount applies rate limiting and rejects a foreign Origin before invitation mutation routes', async () => {
+  const app = express();
+  let rateLimitCalls = 0;
+  let authCalls = 0;
+  const pool = {
+    dialect: 'postgres',
+    async connect() { throw new Error('No database connection expected for a rejected Origin.'); },
+    async query() {
+      return { rowCount: 1, rows: [{
+        providers: true,
+        provider_user_access: true,
+        provider_user_invitations: true,
+        provider_inquiry_responses: true,
+        provider_portal_audit_log: true,
+        inquiry_provider_assignments: true,
+        inquiries: true
+      }] };
+    }
+  };
+  const auth = {
+    router: express.Router(),
+    authenticate(req, _res, next) { authCalls++; req.user = { id: 'test-user', role: 'user' }; next(); }
+  };
+  const rateLimit = () => (_req, _res, next) => { rateLimitCalls++; next(); };
+  mountApiRouters({
+    app, pool, auth, rateLimit, emailNotifications: { async notifyProviderUserInvitation() {} },
+    env: {
+      ENABLE_MULTI_TENANT: 'false',
+      ENABLE_PROVIDER_PORTAL: 'true',
+      PUBLIC_APP_URL: 'https://portal.example.invalid'
+    }
+  });
+  const server = require('node:http').createServer(app);
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/v1/provider-portal/invitations/accept', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://attacker.example' },
+      body: JSON.stringify({ token: 'x'.repeat(48) })
+    });
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /Origine della richiesta non autorizzata/);
+    assert.equal(rateLimitCalls, 1);
+    assert.equal(authCalls, 1);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
