@@ -4,6 +4,8 @@ on:
   schedule:
     - cron: "30 2 * * *"
   workflow_dispatch:
+  pull_request:
+    branches: [main]
 
 permissions:
   contents: read
@@ -16,7 +18,7 @@ jobs:
   backup:
     name: Create, encrypt and verify off-site PostgreSQL backup
     # Deliberately opt-in: no database is contacted until repository variable is enabled.
-    if: vars.ENABLE_ENCRYPTED_DB_BACKUPS == 'true'
+    if: vars.ENABLE_ENCRYPTED_DB_BACKUPS == 'true' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -52,9 +54,12 @@ jobs:
 
   disabled:
     name: Backup safely skipped until storage is configured
-    if: vars.ENABLE_ENCRYPTED_DB_BACKUPS != 'true'
+    if: vars.ENABLE_ENCRYPTED_DB_BACKUPS != 'true' || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - name: Validate backup script syntax without connecting to any database
+        run: bash -n scripts/backup-postgres-encrypted.sh
       - name: Explain opt-in gate
         run: |
           echo "No database connection was attempted."
