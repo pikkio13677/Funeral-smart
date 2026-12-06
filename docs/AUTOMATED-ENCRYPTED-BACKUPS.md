@@ -12,6 +12,29 @@ Questa implementazione è predisposta in una PR Draft e **non effettua connessio
 - Nessun dump, chiave privata, password o dato personale viene committato nel repository.
 - Il workflow è giornaliero alle 02:30 UTC, ma rimane in modalità skip fino all'opt-in esplicito.
 
+## Cloudflare R2 — configurazione specifica
+
+La destinazione scelta per questo progetto è **Cloudflare R2** (API compatibile S3).
+
+1. Nel pannello Cloudflare aprire **R2 Object Storage** e creare un bucket dedicato, ad esempio `funeral-smart-backups`. Lasciarlo privato: non abilitare accesso pubblico o dominio pubblico.
+2. Recuperare l'**Account ID** Cloudflare dal pannello dell'account. L'endpoint S3 è `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. Nel valore GitHub non inserire parentesi angolari.
+3. Creare un token/API credential R2 dedicato al bucket, con soli permessi Object Read e Object Write sul bucket scelto. Non usare la Global API Key, un token amministratore o credenziali condivise con altri servizi.
+4. Copiare l'Access Key ID e il Secret Access Key mostrati al momento della creazione. Il segreto completo viene mostrato una sola volta: conservarlo direttamente in GitHub Actions Secrets, senza inviarlo in chat.
+5. Per R2 impostare la regione S3 su `auto`. Usare l'endpoint HTTPS sopra indicato, senza slash finale.
+6. Verificare che il bucket non abbia policy pubbliche e che TLS sia obbligatorio. Configurare versioning e una lifecycle di retention solo dopo averne verificato l'effetto e approvato la durata.
+
+### Valori Cloudflare R2 per GitHub
+
+| Campo GitHub | Valore |
+|---|---|
+| `BACKUP_S3_BUCKET` | Nome esatto del bucket dedicato |
+| `BACKUP_S3_REGION` | `auto` |
+| `BACKUP_S3_ENDPOINT` | `https://<ACCOUNT_ID>.r2.cloudflarestorage.com` |
+| `BACKUP_S3_ACCESS_KEY_ID` (Secret) | R2 Access Key ID |
+| `BACKUP_S3_SECRET_ACCESS_KEY` (Secret) | R2 Secret Access Key |
+
+Il workflow usa il client AWS CLI con endpoint personalizzato, quindi non occorre una chiave Cloudflare globale. Il prefisso degli oggetti rimane `funeral-smart/postgresql/`.
+
 ## Configurazione richiesta in GitHub
 
 Impostare nel repository `pikkio13677/Funeral-smart`:
