@@ -48,6 +48,8 @@ jobs:
         run: node --test --test-reporter=spec test/provider-portal-security.test.js test/api-route-mounts.test.js
       - name: Verify MariaDB provider portal session, MFA and Origin over HTTP
         run: node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal-security.integration.test.js
+      - name: Verify MariaDB provider portal cross-company isolation and membership revocation
+        run: node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal-isolation.integration.test.js
       - name: Verify multi-tenant schema readiness using read-only MariaDB preflight
         run: node --test --test-concurrency=1 test/mariadb-tenant-cutover-readiness.integration.test.js
       - name: Start full MariaDB multi-tenant API and verify health endpoint
