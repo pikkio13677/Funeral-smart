@@ -1,0 +1,61 @@
+name: Encrypted PostgreSQL backups
+
+on:
+  schedule:
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: funeral-smart-encrypted-postgres-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Create, encrypt and verify off-site PostgreSQL backup
+    # Deliberately opt-in: no database is contacted until repository variable is enabled.
+    if: vars.ENABLE_ENCRYPTED_DB_BACKUPS == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install age and AWS CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y age awscli
+
+      - name: Install PostgreSQL 18 client in an isolated container wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/pg_dump" <<'WRAPPER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec docker run --rm --network host -e DATABASE_URL postgres:18 pg_dump "$DATABASE_URL" "$@"
+          WRAPPER
+          chmod 700 "$RUNNER_TEMP/pg_dump"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Create encrypted backup and verify uploaded bytes
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          BACKUP_S3_BUCKET: ${{ vars.BACKUP_S3_BUCKET }}
+          BACKUP_S3_ENDPOINT: ${{ vars.BACKUP_S3_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_S3_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_S3_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.BACKUP_S3_REGION }}
+        run: bash scripts/backup-postgres-encrypted.sh
+
+  disabled:
+    name: Backup safely skipped until storage is configured
+    if: vars.ENABLE_ENCRYPTED_DB_BACKUPS != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain opt-in gate
+        run: |
+          echo "No database connection was attempted."
+          echo "Configure the documented repository variables and secrets, then set ENABLE_ENCRYPTED_DB_BACKUPS=true."
