@@ -3,11 +3,11 @@
 const express = require('express');
 const { z } = require('zod');
 
-// Dormant router: intentionally not mounted until migrations 005/006 are
-// tested on a restored database and the application integration is reviewed.
+// Company selection is dialect-aware; tenant identity remains bound to the authenticated session.
 module.exports = function createCompanyContextRouter(pool, authenticate, tokenHash, cookieName = 'fs_session') {
-  if (!pool || typeof pool.connect !== 'function') {
-    throw new TypeError('A PostgreSQL pool with connect() is required.');
+  const maria = pool?.dialect === 'mariadb';
+  if (!pool || typeof pool.query !== 'function' || (maria ? typeof pool.transaction !== 'function' : typeof pool.connect !== 'function')) {
+    throw new TypeError('A PostgreSQL or MariaDB pool with transaction support is required.');
   }
   if (typeof authenticate !== 'function' || typeof tokenHash !== 'function') {
     throw new TypeError('Authentication and token hashing functions are required.');
@@ -23,14 +23,23 @@ module.exports = function createCompanyContextRouter(pool, authenticate, tokenHa
     if (!req.user?.id) return res.status(401).json({ error: 'Autenticazione richiesta.' });
     try {
       const result = await pool.query(
-        `SELECT c.id, c.legal_name AS "legalName", c.city, c.province,
-                c.plan_code AS "planCode", m.id AS "membershipId", m.role
-         FROM company_memberships m
-         JOIN companies c ON c.id = m.company_id
-         WHERE m.user_id = $1
-           AND m.status = 'active'
-           AND c.status = 'active'
-         ORDER BY c.legal_name, c.id`,
+        maria
+          ? `SELECT c.id, c.legal_name AS legalName, c.city, c.province,
+                    c.plan_code AS planCode, m.id AS membershipId, m.role
+             FROM company_memberships m
+             JOIN companies c ON c.id = m.company_id
+             WHERE m.user_id = ?
+               AND m.status = 'active'
+               AND c.status = 'active'
+             ORDER BY c.legal_name, c.id`
+          : `SELECT c.id, c.legal_name AS "legalName", c.city, c.province,
+                    c.plan_code AS "planCode", m.id AS "membershipId", m.role
+             FROM company_memberships m
+             JOIN companies c ON c.id = m.company_id
+             WHERE m.user_id = $1
+               AND m.status = 'active'
+               AND c.status = 'active'
+             ORDER BY c.legal_name, c.id`,
         [req.user.id]
       );
       return res.json({ data: result.rows });
@@ -50,6 +59,56 @@ module.exports = function createCompanyContextRouter(pool, authenticate, tokenHa
     const token = req.cookies?.[cookieName];
     if (typeof token !== 'string' || token.length < 32) {
       return res.status(401).json({ error: 'Sessione non valida.' });
+    }
+
+    if (maria) {
+      try {
+        const outcome = await pool.transaction(async tx => {
+          const session = await tx.query(
+            'SELECT id FROM app_sessions WHERE token_hash = ? AND user_id = ? AND expires_at > NOW(3) FOR UPDATE',
+            [tokenHash(token), req.user.id]
+          );
+          if (!session.rowCount) {
+            return { status: 401, body: { error: 'Sessione non valida o scaduta.' } };
+          }
+
+          const membership = await tx.query(
+            `SELECT m.id AS membershipId, m.company_id AS companyId,
+                    m.role, c.legal_name AS legalName
+             FROM company_memberships m
+             JOIN companies c ON c.id = m.company_id
+             WHERE m.user_id = ?
+               AND m.company_id = ?
+               AND m.status = 'active'
+               AND c.status = 'active'
+             FOR UPDATE`,
+            [req.user.id, parsed.data.companyId]
+          );
+          if (!membership.rowCount) {
+            return { status: 403, body: { error: 'Non hai accesso a questa azienda.' } };
+          }
+
+          await tx.query(
+            'UPDATE app_sessions SET active_membership_id = ?, last_seen_at = NOW(3) WHERE id = ?',
+            [membership.rows[0].membershipId, session.rows[0].id]
+          );
+          return {
+            status: 200,
+            body: {
+              data: {
+                companyId: membership.rows[0].companyId,
+                membershipId: membership.rows[0].membershipId,
+                legalName: membership.rows[0].legalName,
+                role: membership.rows[0].role
+              },
+              message: 'Azienda attiva aggiornata per questa sessione.'
+            }
+          };
+        });
+        return res.status(outcome.status).json(outcome.body);
+      } catch (error) {
+        return next(error);
+      }
     }
 
     const client = await pool.connect();

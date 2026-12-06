@@ -8,6 +8,7 @@ const text = (max, min = 0) => z.string().trim().min(min).max(max);
 const optionalText = max => z.string().trim().max(max).optional().nullable();
 
 function createPlatformMarketplaceRouter(pool, options = {}) {
+  if (pool?.dialect === 'mariadb') return require('./mariadb-platform-marketplace-routes')(pool, options);
   if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') {
     throw new TypeError('A PostgreSQL pool with query/connect is required.');
   }

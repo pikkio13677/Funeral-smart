@@ -4,7 +4,11 @@
 // Requires migrations 005 and 006 on a TEST database before integration.
 module.exports = function createTenantContext(pool, tokenHash, cookieName = 'fs_session') {
   if (!pool || typeof pool.query !== 'function') {
-    throw new TypeError('A PostgreSQL-compatible pool is required.');
+    throw new TypeError('A PostgreSQL or MariaDB database adapter is required.');
+  }
+  const maria = pool.dialect === 'mariadb';
+  if (!maria && pool.dialect && pool.dialect !== 'postgres') {
+    throw new TypeError('Unsupported database dialect for tenant context.');
   }
   if (typeof tokenHash !== 'function') {
     throw new TypeError('A token hashing function is required.');
@@ -22,23 +26,41 @@ module.exports = function createTenantContext(pool, tokenHash, cookieName = 'fs_
       }
 
       const result = await pool.query(
-        `SELECT
-           m.id AS "membershipId",
-           m.company_id AS "companyId",
-           m.role AS "role"
-         FROM app_sessions s
-         JOIN app_users u ON u.id = s.user_id
-         JOIN company_memberships m
-           ON m.id = s.active_membership_id
-          AND m.user_id = s.user_id
-         JOIN companies c ON c.id = m.company_id
-         WHERE s.token_hash = $1
-           AND s.user_id = $2
-           AND s.expires_at > NOW()
-           AND u.active = TRUE
-           AND m.status = 'active'
-           AND c.status = 'active'
-         LIMIT 1`,
+        maria
+          ? `SELECT
+               m.id AS membershipId,
+               m.company_id AS companyId,
+               m.role AS role
+             FROM app_sessions s
+             JOIN app_users u ON u.id = s.user_id
+             JOIN company_memberships m
+               ON m.id = s.active_membership_id
+              AND m.user_id = s.user_id
+             JOIN companies c ON c.id = m.company_id
+             WHERE s.token_hash = ?
+               AND s.user_id = ?
+               AND s.expires_at > NOW()
+               AND u.active = TRUE
+               AND m.status = 'active'
+               AND c.status = 'active'
+             LIMIT 1`
+          : `SELECT
+               m.id AS "membershipId",
+               m.company_id AS "companyId",
+               m.role AS "role"
+             FROM app_sessions s
+             JOIN app_users u ON u.id = s.user_id
+             JOIN company_memberships m
+               ON m.id = s.active_membership_id
+              AND m.user_id = s.user_id
+             JOIN companies c ON c.id = m.company_id
+             WHERE s.token_hash = $1
+               AND s.user_id = $2
+               AND s.expires_at > NOW()
+               AND u.active = TRUE
+               AND m.status = 'active'
+               AND c.status = 'active'
+             LIMIT 1`,
         [tokenHash(token), req.user.id]
       );
 

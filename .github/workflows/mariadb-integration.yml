@@ -1,0 +1,94 @@
+name: MariaDB isolated integration
+
+on:
+  push:
+    branches: ["experiment/**"]
+  pull_request:
+    branches: ["staging/neon-external-database", "security/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  mariadb-public-intake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: isolated-root-password
+          MARIADB_DATABASE: funeral_smart_test
+          MARIADB_USER: funeral_test
+          MARIADB_PASSWORD: isolated-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      MARIADB_TEST_URL: mariadb://funeral_test:isolated-test-password@127.0.0.1:3306/funeral_smart_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Apply MariaDB migrations using guarded staging runner
+        run: node migrate-mariadb.js
+      - name: Verify MariaDB migrations are idempotent on a second run
+        run: node migrate-mariadb.js
+      - name: Verify MariaDB tenant migration recovers from partial DDL
+        run: node --test --test-concurrency=1 --test-reporter=spec test/mariadb-tenant-migration-recovery.integration.test.js
+      - name: Isolate provider portal concurrency integration test
+        run: timeout 45s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal.integration.test.js
+      - name: Isolate provider portal security guards
+        run: node --test --test-reporter=spec test/provider-portal-security.test.js test/api-route-mounts.test.js
+      - name: Verify MariaDB provider portal session, MFA and Origin over HTTP
+        run: node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal-security.integration.test.js
+      - name: Verify MariaDB provider portal cross-company isolation and membership revocation
+        run: node --test --test-concurrency=1 --test-reporter=spec test/mariadb-provider-portal-isolation.integration.test.js
+      - name: Verify multi-tenant schema readiness using read-only MariaDB preflight
+        run: node --test --test-concurrency=1 test/mariadb-tenant-cutover-readiness.integration.test.js
+      - name: Start full MariaDB multi-tenant API and verify health endpoint
+        run: node --test --test-concurrency=1 test/mariadb-tenant-startup.integration.test.js
+      - name: Run MariaDB runtime, identity, auth and tenant admin tests
+        run: timeout 240s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-runtime.test.js test/mariadb-identity.test.js test/mariadb-auth.integration.test.js test/mariadb-tenant-company-admin.test.js test/mariadb-tenant-invitations.test.js
+      - name: Run MariaDB marketplace and public intake integration tests
+        run: timeout 240s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-marketplace.integration.test.js test/mariadb-platform-company.integration.test.js test/mariadb-platform-marketplace.integration.test.js test/mariadb-public-intake.integration.test.js
+      - name: Run MariaDB tenant data isolation integration test
+        run: timeout 240s node --test --test-concurrency=1 --test-reporter=spec test/mariadb-tenant-customers-cases.integration.test.js
+      - name: Verify disposable MariaDB backup and restore
+        env:
+          MARIADB_HOST: 127.0.0.1
+          MARIADB_PORT: 3306
+          MARIADB_DATABASE: funeral_smart_test
+          MARIADB_USER: funeral_test
+          MARIADB_PASSWORD: isolated-test-password
+          MARIADB_ROOT_PASSWORD: isolated-root-password
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-client
+          bash -n scripts/test-mariadb-backup-restore.sh
+          bash scripts/test-mariadb-backup-restore.sh
+
+  node-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: npm install
+      - name: Install isolated Playwright browser tooling
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Run browser smoke tests for public and provider portals
+        run: node scripts/browser-smoke.playwright.cjs
+      - name: Run syntax and unit test suites
+        run: |
+          npm run check
+          npm test

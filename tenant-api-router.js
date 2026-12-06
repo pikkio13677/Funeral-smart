@@ -20,7 +20,7 @@ function hashSessionToken(token) {
 }
 
 /**
- * Builds the dormant multi-company API.
+ * Builds the multi-company API for PostgreSQL and the isolated MariaDB runtime.
  *
  * Mount companyContextRouter after the existing /api/v1/auth router, and mount
  * router at /api/v1/admin BEFORE the legacy admin router only after migrations
@@ -34,8 +34,9 @@ module.exports = function createTenantApi({
   publicAppUrl,
   cookieName = 'fs_session'
 } = {}) {
-  if (!pool || typeof pool.query !== 'function' || typeof pool.connect !== 'function') {
-    throw new TypeError('A PostgreSQL pool with query() and connect() is required.');
+  const maria = pool?.dialect === 'mariadb';
+  if (!pool || typeof pool.query !== 'function' || (maria ? typeof pool.transaction !== 'function' : typeof pool.connect !== 'function')) {
+    throw new TypeError('A PostgreSQL or MariaDB pool with transaction support is required.');
   }
   if (typeof authenticate !== 'function') {
     throw new TypeError('An authentication middleware is required.');
