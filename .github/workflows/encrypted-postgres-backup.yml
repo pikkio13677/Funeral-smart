@@ -36,7 +36,7 @@ jobs:
           cat > "$RUNNER_TEMP/pg_dump" <<'WRAPPER'
           #!/usr/bin/env bash
           set -euo pipefail
-          exec docker run --rm --network host -e DATABASE_URL postgres:18 pg_dump "$DATABASE_URL" "$@"
+          exec docker run --rm --network host -e DATABASE_URL postgres:18 pg_dump "$@"
           WRAPPER
           chmod 700 "$RUNNER_TEMP/pg_dump"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
