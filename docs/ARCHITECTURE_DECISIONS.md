@@ -54,12 +54,11 @@ Cloudflare per DNS/CDN di contenuti statici può essere valutato separatamente, 
 - Non aprire porte in ingresso aggiuntive per il backup; preferire connessioni in uscita.
 - Documentare chi può recuperare la chiave e come farlo in emergenza.
 
-## 4. Architettura tecnica — stato da verificare
+## 4. Architettura tecnica — decisione e verifiche residue
 
-Il README principale del repository descrive un'applicazione Node.js/Express e PostgreSQL con Blueprint Render. È stato inoltre riferito un deployment PHP/MariaDB su hosting VPS. Questi ambienti non devono essere confusi.
+Decisione confermata il 2026-12-08: l'ambiente definitivo di Funeral Smart da completare e proteggere è la VPS Linux con applicazione PHP e database MariaDB. Il README principale descrive una precedente implementazione Node.js/Express e PostgreSQL con Blueprint Render: non va usata come riferimento per il backup della VPS e deve essere etichettata come architettura storica separata.
 
-Prima di implementare backup e restore, verificare nel codice e sull'ambiente autorizzato:
-- quale applicazione è effettivamente in produzione;
+Prima di implementare backup e restore, verificare direttamente sulla VPS:
 - motore e versione del database effettivo;
 - directory applicativa e directory upload;
 - file di configurazione e segreti necessari;
@@ -80,3 +79,4 @@ Con due backup al giorno, in condizioni ideali, il punto di ripristino può esse
 | 2026-12-08 | Installer autonomo per ripristino su un nuovo hosting/VPS compatibile. |
 | 2026-12-08 | Evitare S3/R2 e monitoraggio esterno come dipendenze obbligatorie. |
 | 2026-12-08 | Documentazione GitHub obbligatoria prima e dopo ogni intervento. |
+| 2026-12-08 | Confermata la VPS Linux con PHP e MariaDB come ambiente definitivo; Node.js/Render resta separato e storico. |
