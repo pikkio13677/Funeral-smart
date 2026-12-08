@@ -2,7 +2,7 @@
 
 Ultimo aggiornamento: 2026-12-08
 
-Questo documento descrive il risultato atteso. Non è ancora una procedura eseguibile: gli script di backup e ripristino devono essere implementati e testati dopo aver verificato l'ambiente PHP/MariaDB reale.
+Decisione confermata il 2026-12-08: la destinazione è la VPS Linux con PHP e MariaDB. Questo documento descrive il risultato atteso, non una procedura già eseguibile: gli script di backup e ripristino devono essere implementati e testati solo dopo aver verificato direttamente la configurazione della VPS.
 
 ## 1. Prerequisiti da verificare
 
