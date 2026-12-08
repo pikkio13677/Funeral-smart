@@ -4,6 +4,11 @@ Le modifiche rilevanti a codice, infrastruttura, sicurezza, database e documenta
 
 ## [Unreleased]
 
+### Decisioni — 2026-12-08
+- Confermata la VPS Linux con applicazione PHP e database MariaDB come ambiente definitivo da completare e proteggere.
+- Chiarito che Node.js/Express, PostgreSQL e Render presenti nel repository sono un ambiente separato/storico e non il target del backup VPS.
+- Percorsi, versioni, directory upload, configurazioni e accessi VPS restano da verificare prima di implementare script.
+
 ### Documentazione
 - Introdotti i documenti di riferimento per obiettivi, stato, roadmap, architettura e decisioni.
 - Introdotta la procedura prevista di installazione, ripristino e disinstallazione.
