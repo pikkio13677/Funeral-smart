@@ -28,9 +28,10 @@ La piattaforma deve rimanere semplice da gestire, economica, sicura e trasferibi
 ## Stato infrastrutturale noto (da confermare prima di operazioni)
 
 - Il repository contiene una precedente architettura Node.js/Express con PostgreSQL e configurazione Render, descritta nel README principale.
-- È stato riferito che l'applicazione destinata all'hosting VPS usa PHP e MariaDB.
-- La configurazione effettiva del deployment PHP/MariaDB, il percorso dei file, il nome del database, le versioni PHP/MariaDB e i dettagli del pannello hosting devono essere verificati prima di scrivere script operativi.
-- Non presumere che il PostgreSQL/Render del repository sia lo stesso database della VPS PHP/MariaDB.
+- Decisione confermata il 2026-12-08: l'ambiente definitivo da proteggere e completare è la VPS Linux con applicazione PHP e database MariaDB.
+- Il codice Node.js/Express e PostgreSQL presente nel repository e la configurazione Render sono da trattare come ramo/implementazione storica separata, non come sorgente del backup della VPS.
+- Restano da verificare direttamente sulla VPS: percorso applicativo, directory upload, nome/versione database, versione PHP ed estensioni, configurazioni, cron e metodo di accesso amministrativo.
+- Non scrivere script operativi finché questi dettagli non sono verificati sull'ambiente corretto.
 - Nessun backup automatico MariaDB su Google Drive è considerato operativo finché non viene implementato e verificato.
 
 ## Roadmap
@@ -38,8 +39,8 @@ La piattaforma deve rimanere semplice da gestire, economica, sicura e trasferibi
 ### A. Documentazione e tracciabilità
 - [x] Definire questo punto di riferimento.
 - [x] Registrare le decisioni infrastrutturali e di backup.
-- [ ] Verificare e documentare la topologia effettiva di produzione.
-- [ ] Allineare il README principale alla situazione reale, distinguendo codice storico/ambiente Render dal deployment VPS, dopo verifica.
+- [ ] Verificare e documentare la topologia effettiva della VPS PHP/MariaDB.
+- [ ] Aggiornare il README principale per distinguere chiaramente il codice storico Node.js/Render dall'applicazione definitiva VPS PHP/MariaDB, dopo aver verificato percorsi e componenti reali.
 
 ### B. Backup e ripristino essenziali
 - [ ] Verificare struttura PHP, MariaDB, upload e configurazioni.
